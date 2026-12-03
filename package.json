@@ -1,0 +1,22 @@
+{
+  "name": "yassah-job-tracker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Track print and manufacturing jobs, suppliers and commission (KSh).",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js",
+    "migrate": "node --env-file=.env --disable-warning=ExperimentalWarning scripts/migrate-sqlite-to-postgres.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "postgres": "^4.2.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1"
+  }
+}
