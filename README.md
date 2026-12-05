@@ -20,7 +20,7 @@ The first visit asks you to create an account. Add other people under **Settings
 ## Put it online (Vercel + Supabase)
 
 ### 1. Supabase (database + files)
-1. Create a project at supabase.com. Pick the **Frankfurt (eu-central-1)** region to match `vercel.json`, or change `regions` there to match yours.
+1. Create a project at supabase.com. `vercel.json` runs the app in Dublin (`dub1`) to sit next to a Supabase project in Ireland (eu-west-1). If your project is elsewhere, change `regions` to match.
 2. Copy these from the project:
    - **Project Settings → Database → Connection string → Transaction pooler** (port 6543). Put in your database password. This is `DATABASE_URL`.
    - **Project Settings → API**: the Project URL (`SUPABASE_URL`) and the **service_role** secret key (`SUPABASE_SERVICE_ROLE_KEY`).
