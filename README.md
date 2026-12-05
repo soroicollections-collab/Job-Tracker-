@@ -63,7 +63,7 @@ Vercel's free Hobby plan is for personal, non-commercial use. A business tool sh
 - `lib/storage.js`: file storage (Supabase Storage online, `data/files` locally)
 - `lib/commission.js`: stages and commission rules
 - `public/`: the web pages (plain HTML/CSS/JS)
-- `api/index.js` + `vercel.json`: Vercel entry point. `server.js`: local server
+- `api/index.js` + `vercel.json`: Vercel entry point. `local-server.js`: local server (named so Vercel never mistakes it for the app)
 - `scripts/migrate-sqlite-to-postgres.mjs`: one-off copy of the old local data. `scripts/archive/`: earlier one-off imports, kept for reference
 
 ## Backups

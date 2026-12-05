@@ -8,7 +8,7 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "start": "node server.js",
+    "start": "node local-server.js",
     "test": "node --test test/*.test.js",
     "migrate": "node --env-file=.env --disable-warning=ExperimentalWarning scripts/migrate-sqlite-to-postgres.mjs"
   },
