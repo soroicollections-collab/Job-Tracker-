@@ -22,12 +22,12 @@ The first visit asks you to create an account. Add other people under **Settings
 ### 1. Supabase (database + files)
 1. Create a project at supabase.com. `vercel.json` runs the app in Dublin (`dub1`) to sit next to a Supabase project in Ireland (eu-west-1). If your project is elsewhere, change `regions` to match.
 2. Copy these from the project:
-   - **Project Settings → Database → Connection string → Transaction pooler** (port 6543). Put in your database password. This is `DATABASE_URL`.
+   - **Project Settings → Database → Connection string → Transaction pooler** (port 6543). This is `DATABASE_URL`; leave the password out of it. The database password goes on its own in `DATABASE_PASSWORD`, exactly as it is.
    - **Project Settings → API**: the Project URL (`SUPABASE_URL`) and the **service_role** secret key (`SUPABASE_SERVICE_ROLE_KEY`).
 3. The tables and the private `job-files` bucket are created automatically on first use. Row-level security is switched on for every table, so Supabase's public API can't read them.
 
 ### 2. Move your existing data across (one time)
-Copy `.env.example` to `.env`, fill in the three values, then run:
+Copy `.env.example` to `.env`, fill in the four values, then run:
 
 ```sh
 npm run migrate
@@ -37,7 +37,7 @@ This copies logins (passwords unchanged), jobs, quotes, history and all attached
 
 ### 3. Vercel (the website)
 1. On vercel.com: **Add New → Project → Import** this GitHub repository. Framework preset: **Other**. No build command.
-2. **Settings → Environment Variables:** add `DATABASE_URL`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (same values as `.env`).
+2. **Settings → Environment Variables:** add `DATABASE_URL`, `DATABASE_PASSWORD`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (same values as `.env`).
 3. Deploy. Every push to `main` redeploys automatically.
 
 Vercel's free Hobby plan is for personal, non-commercial use. A business tool should be on the Pro plan; check Vercel's current terms.
