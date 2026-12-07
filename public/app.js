@@ -584,6 +584,7 @@ async function viewJob(id) {
   }
 
   const filed = isCompleted(job);
+  if (filed) document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === 'completed'));
   $app.innerHTML = `
     <div class="stack">
       ${filed ? '<a href="#/completed" class="back">← Back to completed jobs</a>' : '<a href="#/" class="back">← Back to jobs</a>'}
