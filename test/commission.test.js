@@ -64,3 +64,19 @@ test('rate can be raised or lowered per job', () => {
   assert.equal(computeCommission(job({ rate_override: 0.05 }), [q('A', 10000)], 0.1).expected, 500);
   assert.equal(computeCommission(job({ via: 'Direct', rate_override: 0.05 }), [q('A', 10000)], 0.1).status, 'pipeline');
 });
+
+test('completed jobs: owed and paid still count, "coming later" does not', () => {
+  const mk = (stage, completed_at, extra = {}) => {
+    const j = { stage, via: 'Sahil', rate_override: null, commission_fixed: null, lpo_amount: null, completed_at, ...extra };
+    return { ...j, commission: computeCommission(j, [{ supplier: 'X', amount: 1000, chosen: 1 }], 0.1) };
+  };
+  const s = summarise([
+    mk(4, null), // coming later, current
+    mk(4, '2026-12-07T10:00:00Z'), // coming later, but completed (cancelled) → left out
+    mk(7, '2026-12-07T10:00:00Z'), // owed, completed → still owed
+    mk(8, '2026-12-07T10:00:00Z', { commission_received_amount: 90 }), // paid, completed → still counted
+  ]);
+  assert.equal(s.pipeline, 100); assert.equal(s.pipeline_count, 1);
+  assert.equal(s.owed, 100); assert.equal(s.owed_count, 1);
+  assert.equal(s.received, 90); assert.equal(s.received_count, 1);
+});

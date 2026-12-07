@@ -5,8 +5,9 @@ let STAGES = [];
 let VIA = [];
 let ME = null;
 // The jobs page remembers how you last viewed it.
-let listState = Object.assign({ tab: 'progress', q: '', group: 'step', supplier: 'all', via: 'all' },
+let listState = Object.assign({ tab: 'current', q: '', group: 'step', supplier: 'all', via: 'all' },
   JSON.parse(localStorage.getItem('jobsView') || '{}'), { q: '' });
+if (!['current', 'ready', 'owed'].includes(listState.tab)) listState.tab = 'current'; // tabs from older versions
 const saveView = () => localStorage.setItem('jobsView', JSON.stringify({ ...listState, q: '' }));
 
 // What to do at each step, in plain words. `done` is the label for the button that finishes the step.
@@ -132,6 +133,84 @@ async function uploadFiles(jobId, kind, fileList) {
   }
 }
 
+// ---------- artwork thumbnails ----------
+// Artwork is mostly PDFs, so the first page is drawn in the browser with pdf.js and kept as a small
+// JPEG in localStorage. Files never change once uploaded, so a thumbnail is made once per file.
+const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38';
+const THUMB_PX = 480;
+const thumbMem = new Map();
+let pdfjsLib;
+const loadPdfjs = () => (pdfjsLib ??= import(`${PDFJS}/build/pdf.min.mjs`).then((m) => {
+  m.GlobalWorkerOptions.workerSrc = `${PDFJS}/build/pdf.worker.min.mjs`; return m;
+}));
+const cachedThumb = (id) => { try { return localStorage.getItem(`thumb:${id}`); } catch { return null; } };
+
+async function renderThumb(id, ext) {
+  const res = await fetch(`/api/files/${id}`);
+  if (!res.ok) throw new Error(`Could not load file ${id}`);
+  const blob = await res.blob();
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (ext === 'pdf') {
+    const lib = await loadPdfjs();
+    const doc = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), cMapUrl: `${PDFJS}/cmaps/`, cMapPacked: true, standardFontDataUrl: `${PDFJS}/standard_fonts/` }).promise;
+    try {
+      const page = await doc.getPage(1);
+      const base = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: THUMB_PX / Math.max(base.width, base.height) });
+      canvas.width = Math.ceil(vp.width); canvas.height = Math.ceil(vp.height);
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    } finally { doc.destroy(); }
+  } else {
+    const bmp = await createImageBitmap(blob);
+    const s = Math.min(1, THUMB_PX / Math.max(bmp.width, bmp.height));
+    canvas.width = Math.round(bmp.width * s); canvas.height = Math.round(bmp.height * s);
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  }
+  const url = canvas.toDataURL('image/jpeg', 0.8);
+  try { localStorage.setItem(`thumb:${id}`, url); } catch { /* storage full: keep it in memory only */ }
+  return url;
+}
+
+// Two at a time, so a long list doesn't download everything at once.
+const thumbQueue = []; let thumbBusy = 0;
+function getThumb(id, ext) {
+  const hit = cachedThumb(id);
+  if (hit) return Promise.resolve(hit);
+  if (!thumbMem.has(id)) thumbMem.set(id, new Promise((resolve, reject) => { thumbQueue.push({ id, ext, resolve, reject }); pumpThumbs(); }));
+  return thumbMem.get(id);
+}
+function pumpThumbs() {
+  while (thumbBusy < 2 && thumbQueue.length) {
+    const t = thumbQueue.shift(); thumbBusy++;
+    renderThumb(t.id, t.ext).then(t.resolve, (e) => { thumbMem.delete(t.id); t.reject(e); })
+      .finally(() => { thumbBusy--; pumpThumbs(); });
+  }
+}
+
+// The thumbnail box. Without artwork it shows a placeholder; otherwise the picture loads when scrolled into view.
+function thumbBox(thumb, alt) {
+  if (!thumb) return '<div class="thumb empty"><span>🎨</span><small>No artwork yet</small></div>';
+  const hit = cachedThumb(thumb.id);
+  if (hit) return `<div class="thumb"><img src="${hit}" alt="${esc(alt)}"></div>`;
+  return `<div class="thumb loading" data-thumb="${thumb.id}" data-ext="${esc(thumb.ext)}" data-alt="${esc(alt)}"></div>`;
+}
+let thumbObserver;
+function loadThumbs(root) {
+  thumbObserver ??= new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      const el = e.target; thumbObserver.unobserve(el);
+      getThumb(Number(el.dataset.thumb), el.dataset.ext)
+        .then((url) => { el.classList.remove('loading'); el.innerHTML = `<img src="${url}" alt="${el.dataset.alt}">`; })
+        .catch(() => { el.classList.remove('loading'); el.classList.add('empty'); el.innerHTML = '<span>📄</span><small>No preview</small>'; });
+    }
+  }, { rootMargin: '300px' });
+  root.querySelectorAll('[data-thumb]').forEach((el) => thumbObserver.observe(el));
+}
+
 // ---------- routing ----------
 window.addEventListener('hashchange', route);
 document.getElementById('logout').addEventListener('click', async () => { await api('POST', '/api/logout', {}); ME = null; location.hash = '#/'; route(); });
@@ -146,7 +225,7 @@ async function route() {
   document.querySelector('.topbar').hidden = false;
   document.getElementById('who-name').textContent = ME.name;
   const h = location.hash || '#/';
-  const nav = h.startsWith('#/settings') ? 'settings' : h.startsWith('#/files') ? 'files' : 'jobs';
+  const nav = h.startsWith('#/settings') ? 'settings' : h.startsWith('#/files') ? 'files' : h.startsWith('#/completed') ? 'completed' : 'jobs';
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === nav));
   window.scrollTo(0, 0);
   let m;
@@ -155,6 +234,7 @@ async function route() {
     if ((m = h.match(/^#\/job\/(\d+)$/))) return await viewJob(Number(m[1]));
     if (h === '#/settings') return await viewSettings();
     if (h === '#/files') return await viewFiles();
+    if (h === '#/completed') return await viewCompleted();
     return await viewJobs();
   } catch (e) { $app.innerHTML = `<p class="error pad">${esc(e.message)}</p>`; }
 }
@@ -210,11 +290,12 @@ const GROUPS = {
 async function viewJobs() {
   const { jobs, summary, suppliers } = await api('GET', '/api/jobs');
   const usedSuppliers = [...new Set(jobs.map((j) => j.commission.supplier).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const completedCount = jobs.filter(isCompleted).length;
   const tabs = [
-    { id: 'progress', label: 'In progress', test: (j) => j.stage < 8 },
+    { id: 'current', label: 'Current jobs', test: (j) => !isCompleted(j) },
+    { id: 'ready', label: 'Ready to complete', test: (j) => !isCompleted(j) && isReady(j) },
+    // Owed money is never hidden: completed jobs still show here until the commission is paid.
     { id: 'owed', label: 'Owed to you', test: (j) => j.commission.status === 'owed' },
-    { id: 'done', label: 'Finished', test: (j) => j.stage === 8 },
-    { id: 'all', label: 'All jobs', test: () => true },
   ];
 
   $app.innerHTML = `
@@ -250,6 +331,8 @@ async function viewJobs() {
         <span class="spacer"></span>
         <input class="search" type="search" id="q" placeholder="Search jobs…" value="${esc(listState.q)}">
       </div>
+      <details class="filters" ${listState.supplier !== 'all' || listState.via !== 'all' ? 'open' : ''}>
+        <summary>Sort and filter <span class="hint" id="filter-hint">grouped by ${GROUPS[listState.group]?.label.toLowerCase() || 'step'}${listState.supplier !== 'all' || listState.via !== 'all' ? ' · filters on' : ''}</span></summary>
       <div class="row toolbar">
         <span class="toolbar-label">Show by</span>
         <div class="tabs small-tabs">
@@ -267,7 +350,9 @@ async function viewJobs() {
           <option value="Direct" ${listState.via === 'Direct' ? 'selected' : ''}>Only direct</option>
         </select>
       </div>
+      </details>
       <div id="joblist"></div>
+      ${completedCount ? `<a class="completed-link" href="#/completed">📁 ${plural(completedCount, 'completed job')}. See your history →</a>` : ''}
     </div>`;
 
   const render = () => {
@@ -279,7 +364,9 @@ async function viewJobs() {
       .filter((j) => !q || [j.ref, j.client, j.item, j.via, j.commission.supplier, j.lpo_number, j.notes].some((v) => v && String(v).toLowerCase().includes(q)));
     const el = document.getElementById('joblist');
     if (!rows.length) {
-      el.innerHTML = `<div class="empty">${jobs.length === 0 ? 'No jobs yet. Click <b>+ Add a job</b> to add your first one.' : 'No jobs here.'}</div>`;
+      el.innerHTML = `<div class="empty">${jobs.length === 0 ? 'No jobs yet. Click <b>+ Add a job</b> to add your first one.'
+        : tab.id === 'ready' ? 'Nothing to file away. Jobs show up here once they reach the last step.'
+        : q || listState.supplier !== 'all' || listState.via !== 'all' ? 'No jobs match.' : 'No jobs here.'}</div>`;
       return;
     }
     const g = GROUPS[listState.group] || GROUPS.step;
@@ -294,7 +381,11 @@ async function viewJobs() {
         <div class="cards">${group.map(jobCard).join('')}</div>
       </section>`;
     }).join('');
+    loadThumbs(el);
+    const filtered = listState.supplier !== 'all' || listState.via !== 'all';
+    document.getElementById('filter-hint').textContent = `grouped by ${g.label.toLowerCase()}${filtered ? ' · filters on' : ''}`;
   };
+  cardEvents(document.getElementById('joblist'));
 
   document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
     listState.tab = b.dataset.tab; saveView();
@@ -312,25 +403,127 @@ async function viewJobs() {
   render();
 }
 
+// ---------- completed jobs ----------
+const isCompleted = (j) => j.completed_at != null;
+// A job is ready to file away once it has reached the last step.
+const isReady = (j) => j.stage === 8;
+async function setCompleted(id, completed) {
+  await api('POST', `/api/jobs/${id}/complete`, { completed });
+  toast(completed ? 'Moved to Completed' : 'Moved back to current jobs');
+}
+// Shared by the jobs list and the Completed page: "More info", and the move buttons on cards.
+function cardEvents(list) {
+  list.addEventListener('click', (e) => {
+    const mv = e.target.closest('[data-complete]');
+    if (mv) {
+      mv.disabled = true;
+      return guard(async () => { await setCompleted(Number(mv.dataset.complete), mv.dataset.to === '1'); route(); })
+        .finally(() => { mv.disabled = false; });
+    }
+    const btn = e.target.closest('[data-toggle]');
+    if (!btn) return;
+    const id = Number(btn.dataset.toggle);
+    const open = !expanded.has(id);
+    open ? expanded.add(id) : expanded.delete(id);
+    const card = btn.closest('.jcard');
+    card.classList.toggle('open', open);
+    card.querySelector('.jcard-more').hidden = !open;
+    btn.setAttribute('aria-expanded', open);
+    btn.querySelector('.label').textContent = open ? 'Less info' : 'More info';
+  });
+}
+
+async function viewCompleted() {
+  const { jobs } = await api('GET', '/api/jobs');
+  const done = jobs.filter(isCompleted).sort((a, b) => toDate(b.completed_at) - toDate(a.completed_at));
+  const paid = done.reduce((t, j) => t + (j.commission.status === 'received' ? j.commission.received || 0 : 0), 0);
+  const stillOwed = done.filter((j) => j.commission.status === 'owed');
+  let q = '';
+  $app.innerHTML = `
+    <div class="stack">
+      <div class="row">
+        <div>
+          <h1>Completed jobs</h1>
+          <p class="muted" style="margin:4px 0 0">Your history. Jobs you've filed away from the main list, newest first. Open any job to see everything about it.</p>
+        </div>
+        <span class="spacer"></span>
+        <input class="search" type="search" id="cq" placeholder="Search completed jobs…">
+      </div>
+      ${done.length ? `<div class="hint">${plural(done.length, 'job')} · ${ksh(paid)} commission received${stillOwed.length ? ` · <b>${ksh(stillOwed.reduce((t, j) => t + (j.commission.expected || 0), 0))} still owed on ${plural(stillOwed.length, 'job')}</b>` : ''}</div>` : ''}
+      <div id="donelist"></div>
+    </div>`;
+  const render = () => {
+    const s = q.trim().toLowerCase();
+    const rows = done.filter((j) => !s || [j.ref, j.client, j.item, j.via, j.commission.supplier, j.lpo_number, j.notes].some((v) => v && String(v).toLowerCase().includes(s)));
+    const el = document.getElementById('donelist');
+    if (!rows.length) {
+      el.innerHTML = `<div class="empty">${done.length ? 'No completed jobs match.' : 'No completed jobs yet. When a job is finished, open it and click <b>📁 Move to Completed</b>. It will be kept here.'}</div>`;
+      return;
+    }
+    // Grouped by the month the job was completed.
+    const month = (j) => toDate(j.completed_at).toLocaleDateString('en-KE', { month: 'long', year: 'numeric' });
+    const months = [...new Set(rows.map(month))];
+    el.innerHTML = months.map((m) => {
+      const group = rows.filter((j) => month(j) === m);
+      return `<section class="group">
+        <h2 class="group-title">${esc(m)} <span class="muted">· ${plural(group.length, 'job')}</span></h2>
+        <div class="cards">${group.map(jobCard).join('')}</div>
+      </section>`;
+    }).join('');
+    loadThumbs(el);
+  };
+  cardEvents(document.getElementById('donelist'));
+  document.getElementById('cq').addEventListener('input', (e) => { q = e.target.value; render(); });
+  render();
+}
+
+const expanded = new Set();
 function jobCard(j) {
   const c = j.commission;
   const st = STATUS[c.status];
+  const open = expanded.has(j.id);
+  const done = j.stage === 8;
+  const filed = isCompleted(j);
   let money;
-  if (c.status === 'none') money = `<div class="amt muted-amt">No commission</div><div class="hint">direct job</div>`;
-  else if (c.expected == null) money = `<div class="amt muted-amt">No price yet</div><div class="hint">add a quote</div>`;
-  else money = `<div class="amt">${ksh(c.status === 'received' ? c.received : c.expected)}</div><span class="pill ${st.cls}">${st.label}</span>`;
-  const meta = [esc(j.client), j.qty != null ? `${qtyFmt(j.qty)} pcs` : ''].filter(Boolean).join(' · ');
-  return `<a class="job" href="#/job/${j.id}">
-    <div class="job-main">
-      <div class="job-title">${esc(j.item)}</div>
-      <div class="job-meta">${meta}</div>
-      <div class="chips-row">${supplierChip(c.supplier)}${viaChip(j.via)}${j.file_count ? `<span class="chip-tag files">📎 ${plural(j.file_count, 'file')}</span>` : ''}<span class="chip-tag step">Step ${j.stage}/8 · ${esc(STAGES[j.stage - 1])}</span></div>
-      ${progressBar(j.stage)}
-      <div class="next"><b>Next:</b> ${esc(nextStep(j).todo)}</div>
-      ${c.warnings.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('')}
+  if (c.status === 'none') money = '<span class="muted">No commission (direct job)</span>';
+  else if (c.expected == null) money = '<span class="muted">No price yet. Add a quote</span>';
+  else money = `<b>${ksh(c.status === 'received' ? c.received : c.expected)}</b> <span class="pill ${st.cls}">${st.label}</span>`;
+  const facts = [
+    ['Supplier', supplierChip(c.supplier)],
+    ['How', viaChip(j.via) || '<span class="muted">Not set</span>'],
+    ['Quantity', j.qty != null ? `${qtyFmt(j.qty)} pcs` : '<span class="muted">Not set</span>'],
+    ['Came in', j.job_date ? fmtDate(j.job_date) : '<span class="muted">Not set</span>'],
+    ['Commission', money],
+    ['LPO', j.lpo_number ? esc(j.lpo_number) : '<span class="muted">Not yet</span>'],
+    ['Files', j.file_count ? plural(j.file_count, 'file') : '<span class="muted">None</span>'],
+  ];
+  if (filed) facts.push(['Completed', fmtDate(dayOf(j.completed_at))]);
+  return `<article class="jcard ${open ? 'open' : ''} ${done ? 'finished' : ''}">
+    <a class="jcard-thumb" href="#/job/${j.id}" title="Open ${esc(j.item)}">
+      ${thumbBox(j.thumb, j.item)}
+      ${c.status === 'owed' ? '<span class="thumb-badge owed">Owed to you</span>' : filed ? '<span class="thumb-badge done">📁 Completed</span>' : done ? '<span class="thumb-badge done">✓ Finished</span>' : ''}
+    </a>
+    <div class="jcard-body">
+      <a class="jcard-title" href="#/job/${j.id}">${esc(j.item)}</a>
+      <div class="jcard-client">${esc(j.client)}</div>
+      <div class="jcard-step">
+        ${progressBar(j.stage)}
+        <div class="step-text"><b>Step ${j.stage} of 8</b> · ${esc(STAGES[j.stage - 1])}${c.warnings.length ? ' <span class="warn-dot" title="Needs attention">⚠</span>' : ''}</div>
+      </div>
+      ${!filed && isReady(j) ? `<button class="small primary move-btn" type="button" data-complete="${j.id}" data-to="1">📁 Move to Completed</button>` : ''}
+      <button class="jcard-toggle" type="button" data-toggle="${j.id}" aria-expanded="${open}"><span class="label">${open ? 'Less info' : 'More info'}</span> <span class="chev">▾</span></button>
     </div>
-    <div class="job-money">${money}</div>
-  </a>`;
+    <div class="jcard-more" ${open ? '' : 'hidden'}>
+      <div class="next"><b>${done ? 'Status' : 'Next'}:</b> ${esc(nextStep(j).todo)}</div>
+      ${c.warnings.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('')}
+      <dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+      ${j.notes ? `<div class="jcard-notes">${esc(j.notes)}</div>` : ''}
+      <div class="row">
+        <a class="btn primary small" href="#/job/${j.id}">Open job →</a>
+        ${filed ? `<button class="small" type="button" data-complete="${j.id}" data-to="0">↩ Move back to current jobs</button>` : ''}
+      </div>
+    </div>
+  </article>`;
 }
 
 // ---------- new job ----------
@@ -373,6 +566,8 @@ async function viewJob(id) {
   const step = nextStep(job);
   const reload = () => viewJob(id);
   const v = (x) => esc(x ?? '');
+  // Newest artwork that can be previewed (files come newest first).
+  const art = files.find((f) => f.kind === 'Artwork' && ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif'].includes(f.ext));
 
   // One sentence explaining the commission.
   let explain;
@@ -388,13 +583,25 @@ async function viewJob(id) {
     if (c.status === 'received') explain = `Paid ✓ ${ksh(c.received)} received${job.commission_received_date ? ` on ${fmtDate(job.commission_received_date)}` : ''}.`;
   }
 
+  const filed = isCompleted(job);
+  if (filed) document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === 'completed'));
   $app.innerHTML = `
     <div class="stack">
-      <a href="#/" class="back">← Back to jobs</a>
-      <div>
-        <h1>${esc(job.item)}</h1>
-        <div class="muted">${[esc(job.client), job.qty != null ? `${qtyFmt(job.qty)} pcs` : '', job.job_date ? `came in ${fmtDate(job.job_date)}` : ''].filter(Boolean).join(' · ')}</div>
-        <div class="chips-row">${supplierChip(c.supplier)}${viaChip(job.via)}</div>
+      ${filed ? '<a href="#/completed" class="back">← Back to completed jobs</a>' : '<a href="#/" class="back">← Back to jobs</a>'}
+      ${filed ? `<div class="completed-banner">
+        <span>📁 <b>This job is in Completed</b> <span class="muted">· moved there on ${fmtDate(dayOf(job.completed_at))}. You can still open and edit everything.</span></span>
+        <button class="small" type="button" data-complete="${job.id}" data-to="0">↩ Move back to current jobs</button>
+      </div>` : ''}
+      <div class="job-head">
+        ${art ? `<a class="job-head-thumb" href="/api/files/${art.id}" target="_blank" rel="noopener" title="Open the artwork">${thumbBox(art, job.item)}</a>`
+          : `<div class="job-head-thumb">${thumbBox(null)}</div>`}
+        <div>
+          <h1>${esc(job.item)}</h1>
+          <div class="muted">${[esc(job.client), job.qty != null ? `${qtyFmt(job.qty)} pcs` : '', job.job_date ? `came in ${fmtDate(job.job_date)}` : ''].filter(Boolean).join(' · ')}</div>
+          <div class="chips-row">${supplierChip(c.supplier)}${viaChip(job.via)}</div>
+          ${progressBar(job.stage)}
+          <div class="hint" style="margin-top:4px">Step ${job.stage} of 8 · ${esc(STAGES[job.stage - 1])}</div>
+        </div>
       </div>
 
       <div class="grid2">
@@ -403,6 +610,8 @@ async function viewJob(id) {
             <div class="next-label">${job.stage === 8 ? 'Status' : 'Next step'}</div>
             <div class="next-text">${esc(step.todo)}</div>
             ${step.done ? `<button class="primary big" id="advance">✓ Done: ${esc(step.done)}</button>` : ''}
+            ${!filed && isReady(job) ? `<p class="muted" style="margin:8px 0">This job is finished. File it away so your jobs page only shows current work.</p>
+              <button class="primary big" type="button" data-complete="${job.id}" data-to="1">📁 Move to Completed</button>` : ''}
             <div id="recvpanel"></div>
             ${c.warnings.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('')}
           </div>
@@ -517,7 +726,7 @@ async function viewJob(id) {
           </form>
 
           <details class="card more">
-            <summary><b>More options</b> <span class="hint">edit details, jump to a step, history, delete</span></summary>
+            <summary><b>More options</b> <span class="hint">edit details, jump to a step, completed, history, delete</span></summary>
             <form class="stack" id="detailform" style="margin-top:14px">
               <label>Who is the job for?<input name="client" required value="${v(job.client)}"></label>
               <label>What is being made?<input name="item" required value="${v(job.item)}"></label>
@@ -538,6 +747,11 @@ async function viewJob(id) {
             <label>Jump straight to a step
               <select id="jump">${STAGES.map((s, i) => `<option value="${i + 1}" ${i + 1 === job.stage ? 'selected' : ''}>Step ${i + 1}: ${esc(s)}</option>`).join('')}</select></label>
             <hr>
+            ${filed
+              ? `<button class="small" type="button" data-complete="${job.id}" data-to="0">↩ Move back to current jobs</button>`
+              : `<div class="stack" style="gap:6px"><div><button class="small" type="button" data-complete="${job.id}" data-to="1">📁 Move to Completed</button></div>
+                 <span class="hint">For a job that's over before the last step, e.g. cancelled. It stays searchable in Completed.</span></div>`}
+            <hr>
             <h2>History</h2>
             <ul class="activity">${activity.map((a) => `<li>${esc(a.action)}<div class="when">${when(a.at)}${a.user ? ' · ' + esc(a.user) : ''}</div></li>`).join('')}</ul>
             <hr>
@@ -546,6 +760,8 @@ async function viewJob(id) {
         </div>
       </div>
     </div>`;
+
+  loadThumbs($app);
 
   // Step changes. Finishing step 7 on a commission job first asks how much was actually paid.
   const setStage = (stage) => guard(async () => {
@@ -648,6 +864,10 @@ async function viewJob(id) {
     guard(async () => { await api('POST', `/api/quotes/${b.dataset.choose}/choose`, {}); toast('Using this quote'); reload(); })));
   document.querySelectorAll('[data-delq]').forEach((b) => armed(b, () =>
     guard(async () => { await api('DELETE', `/api/quotes/${b.dataset.delq}`, {}); toast('Quote removed'); reload(); })));
+  document.querySelectorAll('[data-complete]').forEach((b) => b.addEventListener('click', () => {
+    b.disabled = true;
+    guard(async () => { await setCompleted(id, b.dataset.to === '1'); reload(); }).finally(() => { b.disabled = false; });
+  }));
   armed(document.getElementById('deljob'), () =>
     guard(async () => { await api('DELETE', `/api/jobs/${id}`, {}); toast('Job deleted'); location.hash = '#/'; }));
 }
