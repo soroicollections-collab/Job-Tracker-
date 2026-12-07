@@ -409,7 +409,7 @@ const isCompleted = (j) => j.completed_at != null;
 const isReady = (j) => j.stage === 8;
 async function setCompleted(id, completed) {
   await api('POST', `/api/jobs/${id}/complete`, { completed });
-  toast(completed ? 'Moved to Completed' : 'Moved back to current jobs');
+  toast(completed ? 'Done ✓ Moved to Completed' : 'Moved back to current jobs');
 }
 // Shared by the jobs list and the Completed page: "More info", and the move buttons on cards.
 function cardEvents(list) {
@@ -457,7 +457,7 @@ async function viewCompleted() {
     const rows = done.filter((j) => !s || [j.ref, j.client, j.item, j.via, j.commission.supplier, j.lpo_number, j.notes].some((v) => v && String(v).toLowerCase().includes(s)));
     const el = document.getElementById('donelist');
     if (!rows.length) {
-      el.innerHTML = `<div class="empty">${done.length ? 'No completed jobs match.' : 'No completed jobs yet. When a job is finished, open it and click <b>📁 Move to Completed</b>. It will be kept here.'}</div>`;
+      el.innerHTML = `<div class="empty">${done.length ? 'No completed jobs match.' : 'No completed jobs yet. When a job is finished, open it and click <b>✓ Mark job as done</b>. It will be kept here.'}</div>`;
       return;
     }
     // Grouped by the month the job was completed.
@@ -510,7 +510,7 @@ function jobCard(j) {
         ${progressBar(j.stage)}
         <div class="step-text"><b>Step ${j.stage} of 8</b> · ${esc(STAGES[j.stage - 1])}${c.warnings.length ? ' <span class="warn-dot" title="Needs attention">⚠</span>' : ''}</div>
       </div>
-      ${!filed && isReady(j) ? `<button class="small primary move-btn" type="button" data-complete="${j.id}" data-to="1">📁 Move to Completed</button>` : ''}
+      ${!filed && isReady(j) ? `<button class="small primary move-btn" type="button" data-complete="${j.id}" data-to="1">✓ Mark as done</button>` : ''}
       <button class="jcard-toggle" type="button" data-toggle="${j.id}" aria-expanded="${open}"><span class="label">${open ? 'Less info' : 'More info'}</span> <span class="chev">▾</span></button>
     </div>
     <div class="jcard-more" ${open ? '' : 'hidden'}>
@@ -520,7 +520,8 @@ function jobCard(j) {
       ${j.notes ? `<div class="jcard-notes">${esc(j.notes)}</div>` : ''}
       <div class="row">
         <a class="btn primary small" href="#/job/${j.id}">Open job →</a>
-        ${filed ? `<button class="small" type="button" data-complete="${j.id}" data-to="0">↩ Move back to current jobs</button>` : ''}
+        ${filed ? `<button class="small" type="button" data-complete="${j.id}" data-to="0">↩ Move back to current jobs</button>`
+          : isReady(j) ? '' : `<button class="small" type="button" data-complete="${j.id}" data-to="1">✓ Mark as done</button>`}
       </div>
     </div>
   </article>`;
@@ -610,8 +611,11 @@ async function viewJob(id) {
             <div class="next-label">${job.stage === 8 ? 'Status' : 'Next step'}</div>
             <div class="next-text">${esc(step.todo)}</div>
             ${step.done ? `<button class="primary big" id="advance">✓ Done: ${esc(step.done)}</button>` : ''}
-            ${!filed && isReady(job) ? `<p class="muted" style="margin:8px 0">This job is finished. File it away so your jobs page only shows current work.</p>
-              <button class="primary big" type="button" data-complete="${job.id}" data-to="1">📁 Move to Completed</button>` : ''}
+            ${filed ? '' : isReady(job)
+              ? `<p class="muted" style="margin:8px 0">This job is finished. Mark it as done to move it to Completed, so your jobs page only shows current work.</p>
+                 <button class="primary big" type="button" data-complete="${job.id}" data-to="1">✓ Mark job as done</button>`
+              : `<div class="done-early"><button class="small" type="button" data-complete="${job.id}" data-to="1">✓ Mark job as done</button>
+                 <span class="hint">Finished or cancelled already? This moves it to Completed. You can move it back.</span></div>`}
             <div id="recvpanel"></div>
             ${c.warnings.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('')}
           </div>
@@ -747,11 +751,8 @@ async function viewJob(id) {
             <label>Jump straight to a step
               <select id="jump">${STAGES.map((s, i) => `<option value="${i + 1}" ${i + 1 === job.stage ? 'selected' : ''}>Step ${i + 1}: ${esc(s)}</option>`).join('')}</select></label>
             <hr>
-            ${filed
-              ? `<button class="small" type="button" data-complete="${job.id}" data-to="0">↩ Move back to current jobs</button>`
-              : `<div class="stack" style="gap:6px"><div><button class="small" type="button" data-complete="${job.id}" data-to="1">📁 Move to Completed</button></div>
-                 <span class="hint">For a job that's over before the last step, e.g. cancelled. It stays searchable in Completed.</span></div>`}
-            <hr>
+            ${filed ? `<button class="small" type="button" data-complete="${job.id}" data-to="0">↩ Move back to current jobs</button>
+            <hr>` : ''}
             <h2>History</h2>
             <ul class="activity">${activity.map((a) => `<li>${esc(a.action)}<div class="when">${when(a.at)}${a.user ? ' · ' + esc(a.user) : ''}</div></li>`).join('')}</ul>
             <hr>
