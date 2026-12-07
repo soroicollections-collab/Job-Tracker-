@@ -10,7 +10,8 @@
   "scripts": {
     "start": "node local-server.js",
     "test": "node --test test/*.test.js",
-    "migrate": "node --env-file=.env --disable-warning=ExperimentalWarning scripts/migrate-sqlite-to-postgres.mjs"
+    "migrate": "node --env-file=.env --disable-warning=ExperimentalWarning scripts/migrate-sqlite-to-postgres.mjs",
+    "reset-password": "node --disable-warning=ExperimentalWarning scripts/reset-password.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

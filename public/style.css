@@ -65,7 +65,61 @@ main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; }
 .group { margin-top: 22px; }
 .group-title { font-size: 1rem; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .step-no { background: var(--ink); color: #fff; font-size: .75rem; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
-.cards { display: grid; gap: 10px; }
+.cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); align-items: start; }
+@media (max-width: 520px) { .cards { grid-template-columns: repeat(2, 1fr); gap: 10px; } }
+
+/* Job cards: artwork first, then name, then where it's at. Details open underneath. */
+.jcard { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; transition: border-color .15s, box-shadow .15s; }
+.jcard:hover { border-color: #b9c3cf; box-shadow: 0 4px 14px rgba(16,24,40,.08); }
+.jcard.open { grid-column: span 2; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.jcard.open .jcard-more { grid-column: 2; grid-row: 1 / span 2; border-top: 0; border-left: 1px solid var(--line); }
+@media (max-width: 760px) { .jcard.open { grid-column: 1 / -1; } }
+@media (max-width: 520px) { .jcard.open { display: flex; } .jcard.open .jcard-more { border-left: 0; border-top: 1px solid var(--line); } }
+.jcard-thumb { position: relative; display: block; text-decoration: none; }
+.thumb { aspect-ratio: 4 / 3; background: #eef1f4; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.thumb.empty { flex-direction: column; gap: 2px; color: #8a94a3; font-size: 2rem; background: repeating-linear-gradient(45deg, #f2f4f7 0 10px, #eceff3 10px 20px); }
+.thumb.empty small { font-size: .78rem; font-weight: 600; }
+.thumb.loading { background: linear-gradient(90deg, #eef1f4 0%, #f7f8fa 50%, #eef1f4 100%) 0 0 / 200% 100%; animation: shimmer 1.2s linear infinite; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+.thumb-badge { position: absolute; top: 8px; left: 8px; font-size: .75rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.thumb-badge.owed { background: var(--owed-soft); color: var(--owed); }
+.thumb-badge.done { background: var(--ok-soft); color: var(--ok); }
+.jcard-body { padding: 12px 14px 10px; display: flex; flex-direction: column; gap: 2px; }
+.jcard-title { font-weight: 700; font-size: 1.02rem; color: var(--ink); text-decoration: none; line-height: 1.3; }
+.jcard-title:hover { color: var(--accent); }
+.jcard-client { color: var(--muted); font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jcard-step { margin-top: 6px; }
+.jcard-step .progress { margin-top: 0; max-width: none; }
+.step-text { font-size: .85rem; margin-top: 5px; color: var(--muted); }
+.step-text b { color: var(--ink); }
+.jcard.finished .progress span.on { background: var(--ok); }
+.warn-dot { color: var(--owed); }
+.jcard-toggle { margin-top: 8px; align-self: flex-start; border: 0; background: none; padding: 4px 0; color: var(--accent); font-weight: 600; font-size: .9rem; }
+.jcard-toggle .chev { display: inline-block; transition: transform .15s; }
+.jcard.open .jcard-toggle .chev { transform: rotate(180deg); }
+.jcard-more { border-top: 1px solid var(--line); background: #fafbfc; padding: 12px 14px 14px; display: grid; gap: 10px; align-content: start; font-size: .9rem; }
+.jcard-more .next { font-size: .92rem; }
+.jcard-more .warn { margin: 0; }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; align-items: center; }
+.facts dt { color: var(--muted); font-size: .85rem; }
+.facts dd { margin: 0; min-width: 0; }
+.jcard-notes { font-size: .85rem; color: var(--muted); white-space: pre-wrap; max-height: 5.5em; overflow: auto; border-left: 3px solid var(--line); padding-left: 8px; }
+.jcard-more .btn { justify-self: start; }
+
+/* Filters tucked away until needed */
+.filters > summary { cursor: pointer; font-weight: 600; font-size: .92rem; color: var(--accent); list-style: none; }
+.filters > summary::-webkit-details-marker { display: none; }
+.filters > summary::before { content: '▸ '; }
+.filters[open] > summary::before { content: '▾ '; }
+.filters > .toolbar { margin-top: 10px; }
+
+/* Job page header with the artwork */
+.job-head { display: flex; gap: 18px; align-items: flex-start; }
+.job-head > div:last-child { flex: 1; min-width: 0; }
+.job-head .progress { max-width: 320px; }
+.job-head-thumb { width: 180px; flex: none; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); display: block; }
+@media (max-width: 560px) { .job-head { flex-direction: column; } .job-head-thumb { width: 100%; } }
 .job { display: flex; gap: 16px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; text-decoration: none; color: inherit; transition: border-color .15s, box-shadow .15s; }
 .job:hover { border-color: #b9c3cf; box-shadow: 0 2px 8px rgba(16,24,40,.06); }
 .job-main { flex: 1; min-width: 0; }
@@ -192,3 +246,13 @@ textarea { min-height: 80px; resize: vertical; }
 .file-table { display: grid; gap: 8px; }
 .file-line { display: grid; grid-template-columns: 2fr 2fr auto; gap: 12px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; }
 @media (max-width: 760px) { .file-line { grid-template-columns: 1fr; } }
+
+/* Completed jobs */
+.move-btn { margin-top: 10px; align-self: flex-start; }
+.completed-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; justify-content: space-between;
+  background: var(--ok-soft); border: 1px solid #b7e1c8; border-radius: var(--radius); padding: 12px 16px; }
+.completed-link { align-self: center; margin-top: 8px; font-weight: 600; text-decoration: none; padding: 10px 16px;
+  border: 1px dashed #c9d0d8; border-radius: var(--radius); background: var(--card); }
+.completed-link:hover { border-color: var(--accent); }
+/* "More info" stays shut until clicked (display:grid above would otherwise override [hidden]). */
+.jcard-more[hidden] { display: none; }
