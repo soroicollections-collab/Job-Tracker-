@@ -51,14 +51,15 @@ export async function viewNewJob() {
     <form class="card" id="newjob">
       <div class="seg who-for" role="group" aria-label="Who is the job for">
         <button type="button" data-for="one" class="on">One company</button>
-        <button type="button" data-for="camps">Several camps</button>
+        <button type="button" data-for="camps">Soroi camps</button>
       </div>
       <div id="camp-pick" class="camp-pick" hidden>
-        ${camps.length ? `<p class="hint" style="margin:0 0 10px">Tick the camps this job is for. Each one gets its own Before/After quotes, LPO, delivery and payments. Artwork is shared.</p>
+        ${camps.length ? `<p class="hint" style="margin:0 0 10px">Tick the camp(s) the work is for and enter how many each one needs. Following the Soroi billing guide, camps owned by the same company share one quotation, and each company gets its own (own Before/After quotes, LPO, delivery and payments). Artwork is shared.</p>
           <div class="row" style="gap:8px;margin-bottom:10px"><button type="button" class="sm" id="camps-all">Select all</button><button type="button" class="sm ghost" id="camps-none">Clear</button><span class="hint spacer" id="camp-count"></span></div>
-          <div class="camp-grid">${camps.map((c) => `<label class="camp-opt"><input type="checkbox" name="camp" value="${c.id}" data-co="${esc(c.client)}|${esc(c.kra_pin || '')}">
-            <span><b>${esc(c.name)}</b><span class="hint">${esc(c.client)}${c.kra_pin ? ` · ${esc(c.kra_pin)}` : ''}</span></span></label>`).join('')}</div>
-          <label class="combine"><input type="checkbox" name="combine" checked> Camps billed to the same company share one invoice (one set of quotes, LPO and payments)</label>`
+          <div class="camp-grid">${camps.map((c) => `<label class="camp-opt"><input type="checkbox" name="camp" value="${c.id}" data-co="${esc(c.client)}|${esc(c.kra_pin || '')}" data-name="${esc(c.name)}">
+            <span class="grow"><b>${esc(c.name)}</b><span class="hint">${esc(c.client)}${c.kra_pin ? ` · ${esc(c.kra_pin)}` : ''}</span></span>
+            <input type="number" min="0" step="1" class="camp-qty" data-qty="${c.id}" placeholder="Qty" aria-label="Quantity for ${esc(c.name)}" disabled></label>`).join('')}</div>
+          <div id="quote-split" class="quote-split"></div>`
         : `<div class="callout">No camps yet. Add your camps (name, billed company, KRA PIN) under <a href="#/settings">Settings</a> first.</div>`}
       </div>
       <div id="one-co">${infoFields({}, suppliers, clients)}</div>
@@ -70,13 +71,21 @@ export async function viewNewJob() {
   trackDirty(f);
   let mode = 'one';
   const pick = document.getElementById('camp-pick');
+  // Shows how the job splits into quotations: one per company, like the billing guide.
   const count = () => {
-    const ticked = [...f.querySelectorAll('input[name=camp]:checked')];
-    const cos = new Set(ticked.map((x) => x.dataset.co));
-    const n = f.combine?.checked ? cos.size : ticked.length;
+    const ticked = [...f.querySelectorAll('input[name=camp]')];
+    ticked.forEach((x) => { const q = f.querySelector(`[data-qty="${x.value}"]`); q.disabled = !x.checked; });
+    const on = ticked.filter((x) => x.checked);
+    const byCo = new Map();
+    for (const x of on) { if (!byCo.has(x.dataset.co)) byCo.set(x.dataset.co, []); byCo.get(x.dataset.co).push(x); }
     const el = document.getElementById('camp-count');
-    if (el) el.textContent = ticked.length ? `${ticked.length} camp${ticked.length > 1 ? 's' : ''} ticked · ${n} set${n > 1 ? 's' : ''} of quotes` : '';
+    if (el) el.textContent = on.length ? `${on.length} camp${on.length > 1 ? 's' : ''} → ${byCo.size} quotation${byCo.size > 1 ? 's' : ''}` : '';
+    const split = document.getElementById('quote-split');
+    if (split) split.innerHTML = byCo.size ? `<div class="lbl-like">Becomes ${byCo.size} separate quotation${byCo.size > 1 ? 's' : ''}</div><div class="split-grid">${[...byCo.entries()].map(([co, xs], i) => {
+      const [name, pin] = co.split('|');
+      return `<div class="bill-mini"><div class="k">Quotation ${i + 1}</div><b>${esc(name)}</b><div class="pin">${esc(pin)}</div>${xs.map((x) => { const q = f.querySelector(`[data-qty="${x.value}"]`).value; return `<div>${esc(x.dataset.name)}${q ? `: ${esc(q)}` : ''}</div>`; }).join('')}</div>`; }).join('')}</div>` : '';
   };
+  f.addEventListener('input', (e) => { if (e.target.classList?.contains('camp-qty')) count(); });
   f.querySelectorAll('[data-for]').forEach((b) => b.addEventListener('click', () => {
     mode = b.dataset.for;
     f.querySelectorAll('[data-for]').forEach((x) => x.classList.toggle('on', x === b));
@@ -94,11 +103,11 @@ export async function viewNewJob() {
     const btn = f.querySelector('[type=submit]'); btn.disabled = true;
     try {
       const body = formData(f);
-      delete body.camp; delete body.combine;
+      for (const k of Object.keys(body)) if (k === 'camp' || k === 'combine' || /^\d+$/.test(k)) delete body[k];
       if (mode === 'camps') {
         body.camps = [...f.querySelectorAll('input[name=camp]:checked')].map((x) => Number(x.value));
         if (!body.camps.length) throw new Error('Tick at least one camp');
-        body.combine = !!f.combine?.checked;
+        body.camp_qty = Object.fromEntries(body.camps.map((cid) => [cid, f.querySelector(`[data-qty="${cid}"]`).value]).filter(([, v]) => v !== ''));
         for (const k of ['client', 'kra_pin', 'contact_name', 'contact_phone', 'contact_email']) delete body[k];
       }
       const { id, ids } = await api('POST', '/api/jobs', body);
@@ -206,13 +215,14 @@ function wireAddCamps(id, j, group, reload) {
     if (!camps.length) { panel.innerHTML = '<div class="hint">No camps yet. Add them under <a href="#/settings">Settings</a>.</div>'; return; }
     if (!free.length) { panel.innerHTML = '<div class="hint">Every camp is already on this job.</div>'; return; }
     panel.innerHTML = `<div class="hint" style="margin-bottom:8px">Each camp gets its own quotes, LPO, delivery and payments. The artwork and description are shared.</div>
-      <div class="add-camps-list">${free.map((c) => `<label class="camp-opt"><input type="checkbox" value="${c.id}"><span><b>${esc(c.name)}</b><span class="hint">${esc(c.client)}</span></span></label>`).join('')}</div>
-      <label class="combine"><input type="checkbox" name="combine" checked> Same company shares one invoice</label>
+      <div class="add-camps-list">${free.map((c) => `<label class="camp-opt"><input type="checkbox" value="${c.id}"><span class="grow"><b>${esc(c.name)}</b><span class="hint">${esc(c.client)}</span></span><input type="number" min="0" class="camp-qty" data-qty="${c.id}" placeholder="Qty" aria-label="Quantity"></label>`).join('')}</div>
+      <div class="hint" style="margin-top:8px">A camp owned by a company already on this job joins that company's quotation.</div>
       <div class="row" style="gap:8px;margin-top:10px"><button type="button" class="sm primary" id="add-camps-go">Add to this job</button></div>`;
     panel.querySelector('#add-camps-go').addEventListener('click', () => guard(async () => {
       const ids = [...panel.querySelectorAll('.add-camps-list input:checked')].map((x) => Number(x.value));
       if (!ids.length) throw new Error('Tick at least one camp');
-      await api('POST', `/api/jobs/${id}/camps`, { camps: ids, combine: panel.querySelector('[name=combine]').checked });
+      const camp_qty = Object.fromEntries(ids.map((cid) => [cid, panel.querySelector(`[data-qty="${cid}"]`).value]).filter(([, v]) => v !== ''));
+      await api('POST', `/api/jobs/${id}/camps`, { camps: ids, camp_qty });
       toast(`${ids.length} camp${ids.length > 1 ? 's' : ''} added`); await reload();
     }));
   });
@@ -470,7 +480,22 @@ function tabQuotes({ id, data, reload, el }) {
       <div class="status-steps">${[...SECTIONS, 'Done'].map((name, i) => { const n = i + 1; const on = n <= 4 ? w.n === n : w.n === 0;
         return `<button type="button" class="st ${on ? (n === 5 ? 'on done' : 'on') : ''}" data-here="${n}">${n <= 4 ? `<span class="num">${n}</span>` : '✓ '}${esc(name)}</button>`; }).join('')}</div>
     </div>`;
+  const cq = (() => { try { return j.camp_qty ? JSON.parse(j.camp_qty) : {}; } catch { return {}; } })();
+  const campNames = j.camp ? j.camp.split(', ') : [];
+  const billTo = `<form class="card bill-to" id="billto">
+      <div class="bill-grid">
+        <div><div class="k">Bill to</div><div class="co">${esc(j.client)}</div>
+          <div class="k" style="margin-top:8px">KRA PIN</div><div class="pin">${j.kra_pin ? esc(j.kra_pin) : '<span class="kra-missing">missing</span>'}</div></div>
+        <div><div class="k">Job for (camp)</div>
+          ${campNames.length ? `<div class="jobfor">${campNames.map((n) => `<label class="jf-row"><span>${esc(n)}</span><input type="number" min="0" name="q:${esc(n)}" value="${cq[n] ?? ''}" placeholder="Qty" aria-label="Quantity for ${esc(n)}"></label>`).join('')}</div>
+            <div class="row" style="gap:8px;margin-top:8px"><button class="sm" type="submit">Save quantities</button>${Object.keys(cq).length ? `<span class="hint">Total ${Object.values(cq).reduce((a, n) => a + n, 0)}</span>` : ''}</div>`
+          : `<div class="hint">${j.client && /SOROI LIMITED/i.test(j.client) ? 'Soroi Collection as a whole' : 'No camp set. Use “+ Add camps / lodges” at the top to pick the camp(s).'}</div>`}
+        </div>
+      </div>
+      <p class="hint" style="margin-top:10px">Put this company name, KRA PIN and camp on the printer's quotation, the invoice and the eTIMS invoice. One quotation per company.</p>
+    </form>`;
   el.innerHTML = `
+    ${billTo}
     ${statusBar}
     ${c.warnings.map((w) => `<div class="warn">${esc(w)}</div>`).join('')}
     <div class="quote-sec${nowCls(1)}">
@@ -532,6 +557,11 @@ function tabQuotes({ id, data, reload, el }) {
       toast(`${p === 'bq' ? 'Before' : 'After'} quote saved`); await reload('quotes');
     }); });
   });
+  document.getElementById('billto')?.addEventListener('submit', (e) => { e.preventDefault(); guard(async () => {
+    const q = {};
+    for (const inp of e.target.querySelectorAll('input[name^="q:"]')) if (inp.value !== '') q[inp.name.slice(2)] = Number(inp.value);
+    await api('PATCH', `/api/jobs/${id}`, { camp_qty: Object.keys(q).length ? q : null }); toast('Quantities saved'); await reload('quotes');
+  }); });
   el.querySelectorAll('[data-here]').forEach((b) => b.addEventListener('click', () => guard(async () => {
     const v = b.dataset.here === '' ? null : Number(b.dataset.here);
     await api('PATCH', `/api/jobs/${id}`, { here: v });

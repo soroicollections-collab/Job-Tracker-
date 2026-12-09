@@ -579,3 +579,19 @@ form.drag-over .paste-box { border-color: var(--accent); background: rgba(79,70,
 .add-camps > summary::-webkit-details-marker { display: none; }
 .add-camps-panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; width: min(440px, 90vw); max-height: 70vh; overflow: auto; padding: 14px; border-radius: 14px; background: rgba(255,255,255,.98); border: 1px solid rgba(15,23,42,.1); box-shadow: 0 20px 50px rgba(15,23,42,.18); }
 .add-camps-list { display: grid; gap: 6px; }
+
+/* billing guide: Bill to / KRA PIN / Job for */
+.bill-to { margin-bottom: 16px; border-left: 4px solid var(--accent); }
+.bill-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 20px; }
+.bill-to .k, .bill-mini .k { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted, #64748b); }
+.bill-to .co { font-size: 18px; font-weight: 800; margin-top: 2px; }
+.bill-to .pin, .bill-mini .pin { font-family: ui-monospace, Menlo, monospace; font-weight: 700; letter-spacing: .06em; color: #B91C1C; }
+.jobfor { display: grid; gap: 6px; margin-top: 4px; }
+.jf-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 600; }
+.jf-row input { width: 100px; text-align: right; }
+.camp-opt .camp-qty { width: 76px; flex: none; padding: 6px 8px; }
+.camp-opt .grow { flex: 1; min-width: 0; }
+.quote-split { margin-top: 12px; }
+.split-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.bill-mini { background: #fff; border-radius: 10px; border: 1px solid rgba(15,23,42,.08); border-top: 3px solid var(--accent); padding: 10px 12px; font-size: 13px; display: grid; gap: 2px; }
+@media (max-width: 700px) { .bill-grid { grid-template-columns: 1fr; } }

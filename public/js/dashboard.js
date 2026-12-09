@@ -141,7 +141,7 @@ function groupCard(g) {
     ${thumbBox(thumb, first.item, `<span class="status-pill">${campCount} camps · ${open ? `${open} of ${g.length} invoices in progress` : 'all done'}</span>`)}
     <div class="jc-body">
       <div><div class="jc-title">${esc(first.item)}</div><div class="jc-company">${esc([...new Set(g.map((x) => x.client))].join(', '))}</div></div>
-      <ul class="camp-list">${shown.map((x) => `<li><span class="nm">${esc(x.camp || x.client)}</span>${nowChip(x)}</li>`).join('')}
+      <ul class="camp-list">${shown.map((x) => `<li><span class="nm" title="${esc(x.client)}">${esc(x.camp || x.client)}${x.qty ? ` <span class="hint">· ${esc(String(x.qty))}</span>` : ''}</span>${nowChip(x)}</li>`).join('')}
         ${g.length > shown.length ? `<li class="hint">and ${g.length - shown.length} more</li>` : ''}</ul>
       <div class="jc-money"><div><div class="lbl">Quoted (all camps)</div><div class="val">${ksh(sum('quoted') || null)}</div></div>
         <div style="text-align:right"><div class="lbl">Commission</div><div class="val comm">${ksh(sum('expected') || null)}</div></div></div>
