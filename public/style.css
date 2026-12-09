@@ -571,3 +571,11 @@ form.drag-over .paste-box { border-color: var(--accent); background: rgba(79,70,
 .status-steps .st.on .num { background: rgba(255,255,255,.25); color: #fff; }
 .status-steps .st.on.done { background: #059669; border-color: #059669; animation: none; }
 @media (max-width: 700px) { .status-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* add camps to an existing job */
+.camp-bar.solo { padding: 8px 12px; }
+.add-camps { position: relative; }
+.add-camps > summary { list-style: none; cursor: pointer; }
+.add-camps > summary::-webkit-details-marker { display: none; }
+.add-camps-panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; width: min(440px, 90vw); max-height: 70vh; overflow: auto; padding: 14px; border-radius: 14px; background: rgba(255,255,255,.98); border: 1px solid rgba(15,23,42,.1); box-shadow: 0 20px 50px rgba(15,23,42,.18); }
+.add-camps-list { display: grid; gap: 6px; }

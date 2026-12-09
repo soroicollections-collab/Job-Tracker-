@@ -177,6 +177,7 @@ export async function viewJob(id, tabArg) {
 
   wireWhoPills(document.querySelector('.strip'), id, () => reload());
   wireArtPanel(id, [...files, ...(data.shared_art || [])], reload);
+  wireAddCamps(id, j, data.group || [], reload);
   const el = document.getElementById('tab');
   const ctxJob = { id, data, reload, el };
   ({ info: tabInfo, files: tabFiles, quotes: tabQuotes, progress: tabProgress, log: tabLog })[tab](ctxJob);
@@ -184,11 +185,37 @@ export async function viewJob(id, tabArg) {
 
 // ----- one job for several camps: switch between the camps -----
 function campBar(j, group) {
-  if (group.length < 2) return '';
+  const add = `<details class="add-camps" id="add-camps"><summary class="btn sm">+ Add camps / lodges</summary><div class="add-camps-panel"><div class="hint">Loading camps…</div></div></details>`;
+  if (group.length < 2) return `<div class="camp-bar solo"><span class="lbl">${j.camp ? `${esc(j.camp)} only` : 'One company'}</span><span class="spacer"></span>${add}</div>`;
   const camps = group.reduce((a, g) => a + (g.camp ? g.camp.split(', ').length : 1), 0);
   return `<div class="camp-bar"><span class="lbl">${camps} camps · ${group.length} invoices:</span>
     ${group.map((g) => { const w = whereNow(g); return `<a class="camp-pill ${g.id === j.id ? 'on' : ''}" href="#/job/${g.id}/quotes" title="${esc(g.client)} · KRA ${esc(g.kra_pin || '')}">
-      <b>${esc(g.camp || g.client)}</b><span class="mini ${w.n ? 'now' : 'done'}">${w.n ? esc(w.label) : 'Done'}</span></a>`; }).join('')}</div>`;
+      <b>${esc(g.camp || g.client)}</b><span class="mini ${w.n ? 'now' : 'done'}">${w.n ? esc(w.label) : 'Done'}</span></a>`; }).join('')}<span class="spacer"></span>${add}</div>`;
+}
+
+function wireAddCamps(id, j, group, reload) {
+  const box = document.getElementById('add-camps');
+  if (!box) return;
+  box.addEventListener('toggle', async () => {
+    if (!box.open || box.dataset.ready) return;
+    box.dataset.ready = '1';
+    const { camps } = await api('GET', '/api/camps');
+    const have = new Set((group.length ? group : [j]).flatMap((g) => (g.camp ? g.camp.split(', ') : [])));
+    const free = camps.filter((c) => !have.has(c.name));
+    const panel = box.querySelector('.add-camps-panel');
+    if (!camps.length) { panel.innerHTML = '<div class="hint">No camps yet. Add them under <a href="#/settings">Settings</a>.</div>'; return; }
+    if (!free.length) { panel.innerHTML = '<div class="hint">Every camp is already on this job.</div>'; return; }
+    panel.innerHTML = `<div class="hint" style="margin-bottom:8px">Each camp gets its own quotes, LPO, delivery and payments. The artwork and description are shared.</div>
+      <div class="add-camps-list">${free.map((c) => `<label class="camp-opt"><input type="checkbox" value="${c.id}"><span><b>${esc(c.name)}</b><span class="hint">${esc(c.client)}</span></span></label>`).join('')}</div>
+      <label class="combine"><input type="checkbox" name="combine" checked> Same company shares one invoice</label>
+      <div class="row" style="gap:8px;margin-top:10px"><button type="button" class="sm primary" id="add-camps-go">Add to this job</button></div>`;
+    panel.querySelector('#add-camps-go').addEventListener('click', () => guard(async () => {
+      const ids = [...panel.querySelectorAll('.add-camps-list input:checked')].map((x) => Number(x.value));
+      if (!ids.length) throw new Error('Tick at least one camp');
+      await api('POST', `/api/jobs/${id}/camps`, { camps: ids, combine: panel.querySelector('[name=combine]').checked });
+      toast(`${ids.length} camp${ids.length > 1 ? 's' : ''} added`); await reload();
+    }));
+  });
 }
 
 // ----- artwork on the left, job description on the right -----
