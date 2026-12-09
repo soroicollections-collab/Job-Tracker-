@@ -1,4 +1,4 @@
-# Job Tracker
+# Soud
 
 A web app for tracking print and manufacturing jobs from "job received" to "commission received", with suppliers, quotes, LPOs, attached files and commission in KSh.
 
@@ -46,10 +46,13 @@ Vercel's free Hobby plan is for personal, non-commercial use. A business tool sh
 
 | Rule | Where |
 |---|---|
-| Job value = LPO amount if entered, otherwise the **chosen** supplier quote, taken as the total on the quote (VAT included) | `lib/commission.js` |
-| Only jobs **via Sahil** earn commission (default 10%, set in Settings). **Direct** jobs are 0% | `lib/commission.js` |
-| Any job's commission can be raised or lowered, or set to an exact KSh amount, on its page | job page |
-| Steps 1–5 → **coming later**, steps 6–7 (LPO issued, Delivered) → **owed**, step 8 → **paid** | `lib/commission.js` |
+| Each job has a **Before** quote (the printer's price) and an **After** quote (the revised price to the client), each with amount, VAT, reference, date and the uploaded quotation | job page, Quotations |
+| Commission = After total minus Before total (VAT included in both totals) | `lib/commission.js` |
+| **Direct** jobs earn 0 | `lib/commission.js` |
+| A job's commission can be set by hand, with a reason; every change is in the activity log | job page |
+| Commission received is recorded as a running total, so part payments work; outstanding = commission minus received | job page |
+| Before "LPO issued" → **coming later**, from LPO issued → **owed**, fully paid → **paid** | `lib/commission.js` |
+| Jobs entered before the Dec 2026 redesign keep the commission they already showed (the old % rule), stored as a hand-set figure | `lib/db.js` (`upgradeToV2`) |
 
 ## Files
 

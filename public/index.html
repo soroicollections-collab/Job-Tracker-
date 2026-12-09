@@ -3,22 +3,33 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Job Tracker</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231f5f8b'/><path d='M9 11h14M9 16h14M9 21h9' stroke='white' stroke-width='2.5' stroke-linecap='round'/></svg>">
+  <title>Soud</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%234F46E5'/><path d='M9 11h14M9 16h14M9 21h9' stroke='%23FFFFFF' stroke-width='2.5' stroke-linecap='round'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <header class="topbar" hidden>
-    <a href="#/" class="brand">Job Tracker</a>
-    <nav>
-      <a href="#/" data-nav="jobs">Jobs</a>
-      <a href="#/completed" data-nav="completed">Completed</a>
-      <a href="#/files" data-nav="files">Files</a>
-      <a href="#/settings" data-nav="settings">Settings</a>
-    </nav>
-    <div class="who"><span id="who-name"></span> <button class="link" id="logout">Log out</button></div>
+    <div class="topbar-in">
+      <a href="#/" class="brand"><span class="brand-mark"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9"/></svg></span>Soud</a>
+      <nav>
+        <a href="#/" data-nav="jobs">Dashboard</a>
+        <a href="#/finance" data-nav="finance">Finance</a>
+        <a href="#/files" data-nav="files">Files</a>
+        <a href="#/settings" data-nav="settings">Settings</a>
+      </nav>
+      <div class="who">
+        <span class="live-dot off" id="live-dot" title="Connecting…"></span>
+        <span class="who-name" id="who-name"></span>
+        <span class="avatar" id="who-initial" aria-hidden="true"></span>
+        <button class="sm ghost" id="logout">Log out</button>
+      </div>
+    </div>
   </header>
   <main id="app"><p class="muted pad">Loading…</p></main>
+  <div id="print"></div>
   <div id="toast" role="status" aria-live="polite"></div>
   <script type="module" src="/app.js"></script>
 </body>
