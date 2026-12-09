@@ -445,3 +445,44 @@ a:hover { color: var(--accent-strong); }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .card, .stat, .jc, .fc, .table-wrap, .strip, .upload-bar, .empty, .fin-strip, .topbar { background: rgba(255, 255, 255, .92); }
 }
+
+/* ---------- job page: artwork left, description + quotes right ---------- */
+.job-layout { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.job-main { min-width: 0; }
+.art-panel { position: sticky; top: 84px; padding: 16px; }
+.art-panel .kicker { margin-bottom: 10px; }
+.art-view { display: block; border-radius: 12px; overflow: hidden; border: 1px solid var(--line, rgba(15,23,42,.08)); background: #fff; }
+.art-view .thumb { height: 420px; background: #fff; }
+.art-view .thumb img { object-fit: contain; object-position: center; }
+.art-view.empty { cursor: pointer; text-align: center; padding-bottom: 12px; border-style: dashed; background: rgba(79,70,229,.04); }
+.art-view.empty .thumb { height: 300px; background: transparent; }
+.art-panel.drag-over .art-view { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.art-meta { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.art-meta .name { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.art-meta .grow { min-width: 0; }
+.art-strip { display: flex; gap: 8px; margin-top: 12px; overflow-x: auto; padding-bottom: 2px; }
+.art-pick { padding: 0; width: 58px; height: 58px; flex: none; border-radius: 8px; overflow: hidden; border: 2px solid transparent; background: #fff; cursor: pointer; }
+.art-pick.on { border-color: var(--accent); }
+.art-pick .thumb { height: 100%; }
+.art-pick .thumb.empty span { display: none; }
+.art-pick .file-icon { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 11px; text-transform: uppercase; }
+.art-up { display: flex; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line, rgba(15,23,42,.08)); }
+.art-up select { flex: 1; min-width: 0; }
+.desc-card { margin-bottom: 16px; }
+.desc-card .section-title { display: flex; align-items: center; justify-content: space-between; }
+.desc-text { font-size: 15px; line-height: 1.6; margin: 4px 0 14px; white-space: normal; }
+.spec-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px 20px; padding-top: 14px; border-top: 1px solid var(--line, rgba(15,23,42,.08)); }
+.spec-grid .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted, #64748b); font-weight: 600; }
+.spec-grid .v { margin-top: 3px; font-weight: 500; word-break: break-word; }
+.job-main .quote-grid, .job-main .quotes { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+@media (max-width: 900px) {
+  .job-layout { grid-template-columns: 1fr; }
+  .art-panel { position: static; }
+  .art-view .thumb { height: 320px; }
+}
+@media print { .job-layout { display: block; } }
+.art-view.empty .thumb { border: 0; outline: 0; box-shadow: none; }
+/* dashboard cards: show the whole artwork, not a crop */
+.jc .thumb { height: 240px; background: #fff; border-bottom: 1px solid rgba(15,23,42,.06); }
+.jc .thumb img { object-fit: contain; object-position: center; padding: 10px; }
+.jc .thumb.empty { background: rgba(79, 70, 229, .07); }

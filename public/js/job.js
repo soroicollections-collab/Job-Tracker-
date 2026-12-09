@@ -106,8 +106,14 @@ export async function viewJob(id, tabArg) {
       <div><div class="lbl">Outstanding</div><div class="val">${ksh(c.outstanding)}</div></div>
     </div>
     ${!j.kra_pin ? '<div class="warn" style="margin-bottom:12px">This job has no KRA PIN yet. Add it under Job information.</div>' : ''}
-    <nav class="tabs" role="tablist">${TABS.map(([t, label]) => `<button type="button" role="tab" data-tab="${t}" class="${t === tab ? 'on' : ''}">${label}${counts[t] ? `<span class="count">${counts[t]}</span>` : ''}</button>`).join('')}</nav>
-    <div id="tab"></div>`;
+    <div class="job-layout">
+      ${artPanel(j, files)}
+      <div class="job-main">
+        ${descCard(j)}
+        <nav class="tabs" role="tablist">${TABS.map(([t, label]) => `<button type="button" role="tab" data-tab="${t}" class="${t === tab ? 'on' : ''}">${label}${counts[t] ? `<span class="count">${counts[t]}</span>` : ''}</button>`).join('')}</nav>
+        <div id="tab"></div>
+      </div>
+    </div>`;
 
   const reload = async (t = lastTab) => { await ctx.syncVersion?.(); const y = window.scrollY; await viewJob(id, t); window.scrollTo(0, y); };
   document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
@@ -122,9 +128,76 @@ export async function viewJob(id, tabArg) {
   }));
 
   wireWhoPills(document.querySelector('.strip'), id, () => reload());
+  wireArtPanel(id, files, reload);
   const el = document.getElementById('tab');
   const ctxJob = { id, data, reload, el };
   ({ info: tabInfo, files: tabFiles, quotes: tabQuotes, progress: tabProgress, log: tabLog })[tab](ctxJob);
+}
+
+// ----- artwork on the left, job description on the right -----
+const ART_ORDER = ['Final artwork', 'Print-ready', 'Revised artwork', 'Original artwork', 'Reference'];
+const artFiles = (files) => ART_ORDER.flatMap((k) => files.filter((f) => f.kind === k));
+const NEXT_ART = { 'Original artwork': 'Revised artwork', 'Revised artwork': 'Final artwork', 'Final artwork': 'Print-ready' };
+const nextArtKind = (main) => (main ? NEXT_ART[main.kind] || main.kind : 'Original artwork');
+const isImage = (ext) => ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext);
+function artView(f, j) {
+  if (!f) return `<div class="art-view empty" data-up-art role="button" tabindex="0">${thumbBox(null, '', '', 'No artwork yet')}<span class="hint">Click or drop the artwork here</span></div>`;
+  const pic = isImage(f.ext) ? `<div class="thumb"><img src="/api/files/${f.id}" alt="${esc(j.item)}"></div>` : thumbBox({ id: f.id, ext: f.ext }, j.item);
+  return `<a class="art-view" href="/api/files/${f.id}" target="_blank" rel="noopener" title="Open full size">${pic}</a>`;
+}
+function artPanel(j, files) {
+  const arts = artFiles(files);
+  const main = arts.find((f) => PREVIEWABLE.includes(f.ext)) || arts[0] || null;
+  return `<aside class="card art-panel" id="art">
+    <div class="kicker">Artwork</div>
+    <div id="art-main">${artView(main, j)}</div>
+    ${main ? `<div class="art-meta"><div class="grow"><div class="fc-kind" id="art-kind">${esc(main.kind)}</div><div class="name" id="art-name" title="${esc(main.name)}">${esc(main.name)}</div></div>
+      <a class="btn sm" id="art-open" href="/api/files/${main.id}" target="_blank" rel="noopener">Full size</a></div>` : ''}
+    ${arts.length > 1 ? `<div class="art-strip">${arts.map((f) => `<button type="button" class="art-pick ${f === main ? 'on' : ''}" data-art="${f.id}" title="${esc(f.kind)}: ${esc(f.name)}">${PREVIEWABLE.includes(f.ext) ? thumbBox({ id: f.id, ext: f.ext }, f.name) : `<div class="file-icon">${esc(f.ext || 'file')}</div>`}</button>`).join('')}</div>` : ''}
+    <div class="art-up"><select id="art-kind-up" aria-label="Artwork type">${ART_ORDER.map((k) => `<option ${k === nextArtKind(main) ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select>
+      <button type="button" class="sm" id="art-upload">Upload artwork</button></div>
+  </aside>`;
+}
+function wireArtPanel(id, files, reload) {
+  const root = document.getElementById('art');
+  if (!root) return;
+  loadThumbs(root);
+  const j = { item: document.querySelector('.job-head h1')?.textContent || '' };
+  root.querySelectorAll('[data-art]').forEach((b) => b.addEventListener('click', () => {
+    const f = files.find((x) => x.id === Number(b.dataset.art));
+    document.getElementById('art-main').innerHTML = artView(f, j);
+    loadThumbs(document.getElementById('art-main'));
+    document.getElementById('art-kind').textContent = f.kind;
+    document.getElementById('art-name').textContent = f.name;
+    document.getElementById('art-open').href = `/api/files/${f.id}`;
+    root.querySelectorAll('.art-pick').forEach((x) => x.classList.toggle('on', x === b));
+  }));
+  const up = (list) => guard(async () => {
+    await uploadFiles(id, document.getElementById('art-kind-up').value, list);
+    toast('Artwork uploaded'); await reload();
+  });
+  document.getElementById('art-upload').addEventListener('click', () => pickFiles(up, '.pdf,image/*,.ai,.psd,.eps,.svg'));
+  const empty = root.querySelector('[data-up-art]');
+  if (empty) { empty.addEventListener('click', () => pickFiles(up, '.pdf,image/*,.ai,.psd,.eps,.svg')); empty.addEventListener('keydown', (e) => { if (e.key === 'Enter') pickFiles(up); }); }
+  dropZone(root, up);
+}
+function descCard(j) {
+  const row = (label, value) => value ? `<div><div class="lbl">${label}</div><div class="v">${value}</div></div>` : '';
+  const contact = [j.contact_name && esc(j.contact_name), j.contact_phone && `<a href="tel:${esc(j.contact_phone)}">${esc(j.contact_phone)}</a>`,
+    j.contact_email && `<a href="mailto:${esc(j.contact_email)}">${esc(j.contact_email)}</a>`].filter(Boolean).join('<br>');
+  return `<section class="card desc-card">
+    <div class="section-title"><h2>Job description</h2><a class="btn sm" href="#/job/${j.id}/info">Edit</a></div>
+    ${j.description ? `<p class="desc-text">${esc(j.description).replace(/\n/g, '<br>')}</p>` : '<p class="hint">No description yet. Add one under Edit.</p>'}
+    <div class="spec-grid">
+      ${row('Specifications', esc(j.dimensions || ''))}
+      ${row('Quantity', j.qty != null ? esc(qtyFmt(j.qty)) : '')}
+      ${row('Received', j.job_date ? fmtDate(j.job_date) : '')}
+      ${row('Expected delivery', j.expected_delivery ? fmtDate(j.expected_delivery) : '')}
+      ${row('Printer', esc(j.supplier || ''))}
+      ${row('Contact', contact)}
+      ${row('How it came in', j.via === 'Direct' ? 'Direct (no commission)' : 'Through us')}
+    </div>
+  </section>`;
 }
 
 // ----- A. job information -----
