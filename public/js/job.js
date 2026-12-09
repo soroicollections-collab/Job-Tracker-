@@ -44,28 +44,69 @@ function wireClientAutofill(form, clients) {
 
 // ---------- new job ----------
 export async function viewNewJob() {
-  const { suppliers, clients } = await api('GET', '/api/jobs');
+  const [{ suppliers, clients }, { camps }] = await Promise.all([api('GET', '/api/jobs'), api('GET', '/api/camps')]);
   $app.innerHTML = `
     <a class="back" href="#/">← All jobs</a>
     <div class="page-head" style="margin-top:14px"><div class="grow"><h1>New job</h1><p class="muted" style="margin-top:6px">The billed company and its KRA PIN are part of every job's title.</p></div></div>
     <form class="card" id="newjob">
-      ${infoFields({}, suppliers, clients)}
+      <div class="seg who-for" role="group" aria-label="Who is the job for">
+        <button type="button" data-for="one" class="on">One company</button>
+        <button type="button" data-for="camps">Several camps</button>
+      </div>
+      <div id="camp-pick" class="camp-pick" hidden>
+        ${camps.length ? `<p class="hint" style="margin:0 0 10px">Tick the camps this job is for. Each one gets its own Before/After quotes, LPO, delivery and payments. Artwork is shared.</p>
+          <div class="row" style="gap:8px;margin-bottom:10px"><button type="button" class="sm" id="camps-all">Select all</button><button type="button" class="sm ghost" id="camps-none">Clear</button><span class="hint spacer" id="camp-count"></span></div>
+          <div class="camp-grid">${camps.map((c) => `<label class="camp-opt"><input type="checkbox" name="camp" value="${c.id}" data-co="${esc(c.client)}|${esc(c.kra_pin || '')}">
+            <span><b>${esc(c.name)}</b><span class="hint">${esc(c.client)}${c.kra_pin ? ` · ${esc(c.kra_pin)}` : ''}</span></span></label>`).join('')}</div>
+          <label class="combine"><input type="checkbox" name="combine" checked> Camps billed to the same company share one invoice (one set of quotes, LPO and payments)</label>`
+        : `<div class="callout">No camps yet. Add your camps (name, billed company, KRA PIN) under <a href="#/settings">Settings</a> first.</div>`}
+      </div>
+      <div id="one-co">${infoFields({}, suppliers, clients)}</div>
       <p class="error" id="err" style="margin-top:12px"></p>
       <div class="form-foot"><a class="btn ghost" href="#/">Cancel</a><button class="primary" type="submit">Create job</button></div>
     </form>`;
   const f = document.getElementById('newjob');
   wireClientAutofill(f, clients);
   trackDirty(f);
+  let mode = 'one';
+  const pick = document.getElementById('camp-pick');
+  const count = () => {
+    const ticked = [...f.querySelectorAll('input[name=camp]:checked')];
+    const cos = new Set(ticked.map((x) => x.dataset.co));
+    const n = f.combine?.checked ? cos.size : ticked.length;
+    const el = document.getElementById('camp-count');
+    if (el) el.textContent = ticked.length ? `${ticked.length} camp${ticked.length > 1 ? 's' : ''} ticked · ${n} set${n > 1 ? 's' : ''} of quotes` : '';
+  };
+  f.querySelectorAll('[data-for]').forEach((b) => b.addEventListener('click', () => {
+    mode = b.dataset.for;
+    f.querySelectorAll('[data-for]').forEach((x) => x.classList.toggle('on', x === b));
+    pick.hidden = mode !== 'camps';
+    // With camps, the company and KRA PIN come from each camp.
+    for (const k of ['client', 'kra_pin', 'contact_name', 'contact_phone', 'contact_email']) {
+      const lab = f[k].closest('label'); lab.hidden = mode === 'camps'; f[k].required = mode !== 'camps' && (k === 'client' || k === 'kra_pin');
+    }
+  }));
+  f.addEventListener('change', count);
+  document.getElementById('camps-all')?.addEventListener('click', () => { f.querySelectorAll('input[name=camp]').forEach((x) => { x.checked = true; }); count(); });
+  document.getElementById('camps-none')?.addEventListener('click', () => { f.querySelectorAll('input[name=camp]').forEach((x) => { x.checked = false; }); count(); });
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = f.querySelector('[type=submit]'); btn.disabled = true;
     try {
-      const { id } = await api('POST', '/api/jobs', formData(f));
+      const body = formData(f);
+      delete body.camp; delete body.combine;
+      if (mode === 'camps') {
+        body.camps = [...f.querySelectorAll('input[name=camp]:checked')].map((x) => Number(x.value));
+        if (!body.camps.length) throw new Error('Tick at least one camp');
+        body.combine = !!f.combine?.checked;
+        for (const k of ['client', 'kra_pin', 'contact_name', 'contact_phone', 'contact_email']) delete body[k];
+      }
+      const { id, ids } = await api('POST', '/api/jobs', body);
       await ctx.syncVersion?.();
-      toast('Job created'); location.hash = `#/job/${id}/files`;
+      toast(ids && ids.length > 1 ? `Job created for ${ids.length} camps` : 'Job created'); location.hash = `#/job/${id}/files`;
     } catch (err) { document.getElementById('err').textContent = err.message; btn.disabled = false; }
   });
-  f.client.focus();
+  f.item?.focus();
 }
 
 // ---------- job workspace ----------
@@ -86,12 +127,13 @@ export async function viewJob(id, tabArg) {
 
   $app.innerHTML = `
     <a class="back" href="#/">← All jobs</a>
+    ${campBar(j, data.group || [])}
     <div class="job-head">
       <div class="grow">
         <div class="row" style="gap:8px;margin-bottom:8px"><span class="hint" style="font-weight:500">${esc(j.ref)}</span>
           <span class="tag ${done ? 'ok' : 'owed'}">${esc(statusText(j))}</span>${nowChip(j)}
           ${j.completed_at ? '<span class="tag muted">Filed as completed</span>' : ''}</div>
-        <h1>${esc(j.item)}</h1>
+        <h1>${esc(j.item)}${j.camp ? ` <span class="camp-name">· ${esc(j.camp)}</span>` : ''}</h1>
         <div class="job-sub">${esc(j.client)}<span class="sep">·</span>${j.kra_pin ? `KRA ${esc(j.kra_pin)}` : '<span class="kra-missing">KRA PIN missing</span>'}<span class="sep">·</span><span class="muted">Printer: ${esc(j.supplier || 'not set')}</span></div>
       </div>
       <button id="pdf">Export PDF</button>
@@ -108,7 +150,7 @@ export async function viewJob(id, tabArg) {
     </div>
     ${!j.kra_pin ? '<div class="warn" style="margin-bottom:12px">This job has no KRA PIN yet. Add it under Job information.</div>' : ''}
     <div class="job-layout">
-      ${artPanel(j, files)}
+      ${artPanel(j, [...files, ...(data.shared_art || [])])}
       <div class="job-main">
         ${descCard(j)}
         <nav class="tabs" role="tablist">${TABS.map(([t, label]) => `<button type="button" role="tab" data-tab="${t}" class="${t === tab ? 'on' : ''}">${label}${counts[t] ? `<span class="count">${counts[t]}</span>` : ''}</button>`).join('')}</nav>
@@ -134,10 +176,19 @@ export async function viewJob(id, tabArg) {
   }));
 
   wireWhoPills(document.querySelector('.strip'), id, () => reload());
-  wireArtPanel(id, files, reload);
+  wireArtPanel(id, [...files, ...(data.shared_art || [])], reload);
   const el = document.getElementById('tab');
   const ctxJob = { id, data, reload, el };
   ({ info: tabInfo, files: tabFiles, quotes: tabQuotes, progress: tabProgress, log: tabLog })[tab](ctxJob);
+}
+
+// ----- one job for several camps: switch between the camps -----
+function campBar(j, group) {
+  if (group.length < 2) return '';
+  const camps = group.reduce((a, g) => a + (g.camp ? g.camp.split(', ').length : 1), 0);
+  return `<div class="camp-bar"><span class="lbl">${camps} camps · ${group.length} invoices:</span>
+    ${group.map((g) => { const w = whereNow(g); return `<a class="camp-pill ${g.id === j.id ? 'on' : ''}" href="#/job/${g.id}/quotes" title="${esc(g.client)} · KRA ${esc(g.kra_pin || '')}">
+      <b>${esc(g.camp || g.client)}</b><span class="mini ${w.n ? 'now' : 'done'}">${w.n ? esc(w.label) : 'Done'}</span></a>`; }).join('')}</div>`;
 }
 
 // ----- artwork on the left, job description on the right -----

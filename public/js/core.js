@@ -19,7 +19,7 @@ export const isCompleted = (j) => j.completed_at != null || j.stage >= 8;
 
 // Every job is named by its title, the billed company and the company's KRA PIN.
 export const kraText = (j) => j.kra_pin ? `KRA ${j.kra_pin}` : 'KRA PIN missing';
-export const fullTitle = (j) => `${j.item} · ${j.client} · ${kraText(j)}`;
+export const fullTitle = (j) => `${j.item}${j.camp ? ` · ${j.camp}` : ''} · ${j.client} · ${kraText(j)}`;
 export const companyLine = (j) => `${esc(j.client)} <span class="kra">· ${j.kra_pin ? `KRA ${esc(j.kra_pin)}` : '<span class="kra-missing">KRA PIN missing</span>'}</span>`;
 
 export const STATUS = {
