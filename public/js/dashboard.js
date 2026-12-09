@@ -1,6 +1,6 @@
 // Main dashboard: summary cards, search and filters, jobs as cards or a list.
 import { ctx, $app, api, esc, ksh, fmtDate, jobDate, isCompleted, statusText, progressBar, thumbBox, loadThumbs, companyLine,
-  kraText, ICON, downloadXlsx, jobRows, todayISO, plural, waitingTag } from './core.js';
+  kraText, ICON, downloadXlsx, jobRows, todayISO, plural, waitingTag, nowChip, whereNow } from './core.js';
 
 const saved = JSON.parse(localStorage.getItem('dashView') || '{}');
 const state = { q: '', status: 'active', client: 'all', supplier: 'all', date: 'any', who: 'all', view: 'grid', ...saved, q: '' };
@@ -79,7 +79,7 @@ export async function viewDashboard() {
       && (state.supplier === 'all' || j.supplier === state.supplier)
       && inDate(j, state.date)
       && (state.who === 'all' || (state.who === 'none' ? !j.waiting_on && !isCompleted(j) : String(j.waiting_on?.id) === state.who))
-      && (!q || [j.item, j.client, j.kra_pin, j.supplier, j.ref, j.lpo_number, j.contact_name, j.bq_ref, j.aq_ref, j.description]
+      && (!q || [j.item, j.client, j.kra_pin, j.supplier, j.ref, j.lpo_number, j.contact_name, j.bq_ref, j.aq_ref, j.description, j.camp]
         .some((v) => v && String(v).toLowerCase().includes(q))));
   };
   const render = () => {
@@ -91,7 +91,7 @@ export async function viewDashboard() {
       el.innerHTML = `<div class="empty">${jobs.length ? 'No jobs match these filters.' : 'No jobs yet. Click <b>+ Add new job</b> to add your first one.'}</div>`;
       return;
     }
-    el.innerHTML = state.view === 'grid' ? `<div class="cards">${list.map(card).join('')}</div>` : table(list);
+    el.innerHTML = state.view === 'grid' ? `<div class="cards">${groupForCards(list).map((x) => (x.length > 1 ? groupCard(x) : card(x[0]))).join('')}</div>` : table(list);
     loadThumbs(el);
     el.querySelectorAll('tr[data-href]').forEach((tr) => tr.addEventListener('click', () => { location.hash = tr.dataset.href; }));
   };
@@ -119,16 +119,45 @@ export async function viewDashboard() {
 const stat = (label, value, help, key) => `<button type="button" class="stat" data-stat="${key}" style="height:auto;display:block;text-align:left;font-weight:400">
   <div class="stat-label">${label}</div><div class="stat-value">${value}</div>${help ? `<div class="stat-help">${help}</div>` : ''}</button>`;
 
+// Camps of one job sit together on one card.
+function groupForCards(list) {
+  const out = []; const seen = new Map();
+  for (const j of list) {
+    if (!j.group_id) { out.push([j]); continue; }
+    if (!seen.has(j.group_id)) { const g = []; seen.set(j.group_id, g); out.push(g); }
+    seen.get(j.group_id).push(j);
+  }
+  return out;
+}
+function groupCard(g) {
+  g = [...g].sort((x, y) => String(x.camp || '').localeCompare(String(y.camp || ''), 'en', { numeric: true }));
+  const first = g[0];
+  const campCount = g.reduce((a, x) => a + (x.camp ? x.camp.split(', ').length : 1), 0);
+  const thumb = g.find((x) => x.thumb)?.thumb || null;
+  const sum = (k) => g.reduce((a, x) => a + (x.commission[k] || 0), 0);
+  const open = g.filter((x) => whereNow(x).n).length;
+  const shown = g.slice(0, 6);
+  return `<a class="jc jc-group" href="#/job/${first.id}/quotes">
+    ${thumbBox(thumb, first.item, `<span class="status-pill">${campCount} camps · ${open ? `${open} of ${g.length} invoices in progress` : 'all done'}</span>`)}
+    <div class="jc-body">
+      <div><div class="jc-title">${esc(first.item)}</div><div class="jc-company">${esc([...new Set(g.map((x) => x.client))].join(', '))}</div></div>
+      <ul class="camp-list">${shown.map((x) => `<li><span class="nm">${esc(x.camp || x.client)}</span>${nowChip(x)}</li>`).join('')}
+        ${g.length > shown.length ? `<li class="hint">and ${g.length - shown.length} more</li>` : ''}</ul>
+      <div class="jc-money"><div><div class="lbl">Quoted (all camps)</div><div class="val">${ksh(sum('quoted') || null)}</div></div>
+        <div style="text-align:right"><div class="lbl">Commission</div><div class="val comm">${ksh(sum('expected') || null)}</div></div></div>
+    </div></a>`;
+}
+
 function card(j) {
   const c = j.commission;
   const done = isCompleted(j);
   return `<a class="jc" href="#/job/${j.id}">
     ${thumbBox(j.thumb, j.item, `<span class="status-pill ${done ? 'done' : ''}">${esc(statusText(j))}</span>`)}
     <div class="jc-body">
-      <div><div class="jc-title">${esc(j.item)}</div><div class="jc-company">${companyLine(j)}</div></div>
+      <div><div class="jc-title">${esc(j.item)}</div>${j.camp ? `<div class="camp-name sm">${esc(j.camp)}</div>` : ''}<div class="jc-company">${companyLine(j)}</div></div>
       <div class="jc-meta"><span>${esc(j.supplier || 'No printer yet')}</span><span>${fmtDate(jobDate(j))}</span></div>
       ${progressBar(j.stage, done)}
-      ${done ? '' : `<div class="jc-next"><span class="hint">Next: ${esc(ctx.STAGES[Math.min(j.stage, 7)])}</span>${waitingTag(j)}</div>`}
+      <div class="jc-next">${nowChip(j)}${done ? '' : waitingTag(j)}</div>
       <div class="jc-money">
         <div><div class="lbl">Quoted</div><div class="val">${c.quoted != null ? ksh(c.quoted) : '<span class="muted" style="font-weight:500">No quote yet</span>'}</div></div>
         <div style="text-align:right"><div class="lbl">Commission</div><div class="val comm">${c.expected != null ? ksh(c.expected) : '—'}</div></div>
@@ -141,10 +170,10 @@ function table(list) {
   return `<div class="table-wrap"><table class="data" style="min-width:1000px">
     <thead><tr><th>Job</th><th>KRA PIN</th><th>Printer</th><th>Date</th><th>Status</th><th>With</th><th class="r">Quoted</th><th class="r">Commission</th><th class="r">Outstanding</th></tr></thead>
     <tbody>${list.map((j) => `<tr class="click" data-href="#/job/${j.id}">
-      <td class="job-cell"><a href="#/job/${j.id}" style="color:inherit;text-decoration:none;font-weight:600">${esc(j.item)}</a><div class="hint">${esc(j.client)}</div></td>
+      <td class="job-cell"><a href="#/job/${j.id}" style="color:inherit;text-decoration:none;font-weight:600">${esc(j.item)}</a>${j.camp ? `<div class="camp-name sm">${esc(j.camp)}</div>` : ''}<div class="hint">${esc(j.client)}</div></td>
       <td>${j.kra_pin ? esc(j.kra_pin) : `<span class="kra-missing">${kraText(j)}</span>`}</td>
       <td>${esc(j.supplier || '—')}</td><td style="white-space:nowrap">${fmtDate(jobDate(j))}</td>
-      <td>${esc(statusText(j))}<div style="margin-top:6px;width:120px">${progressBar(j.stage, isCompleted(j))}</div></td>
+      <td>${nowChip(j)}<div class="hint" style="margin-top:4px">${esc(statusText(j))}</div><div style="margin-top:6px;width:120px">${progressBar(j.stage, isCompleted(j))}</div></td>
       <td>${waitingTag(j)}</td><td class="r">${ksh(j.commission.quoted)}</td><td class="r" style="color:var(--accent);font-weight:600">${ksh(j.commission.expected)}</td>
       <td class="r">${ksh(j.commission.outstanding)}</td></tr>`).join('')}</tbody></table></div>`;
 }
