@@ -287,3 +287,138 @@ export function wireWhoPills(root, jobId, after) {
 export const waitingTag = (j) => isCompleted(j) ? '' : j.waiting_on
   ? `<span class="who-tag ${j.waiting_on.id === ctx.ME?.id ? 'me' : ''}">With ${esc(j.waiting_on.name)}</span>`
   : '<span class="who-tag none">Unassigned</span>';
+
+// ---------- reading the total off a quote ----------
+// PDFs: the text is read with pdf.js. Images (photos/scans): read with OCR (tesseract.js, loaded only when needed).
+// Then the line that says "Grand total" / "Total amount" / "Total" (not sub-total or VAT) gives the amount.
+const AMOUNT = /(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d%])/g;
+const RULES = [
+  [3, /grand\s*total|total\s*(amount\s*)?(due|payable)|amount\s*(due|payable)|balance\s*due|total\s*(incl|inclusive|kes|ksh)/i],
+  [2, /total\s*amount|net\s*total|total\s*cost|total\s*price|invoice\s*total|quote\s*total/i],
+  [1, /\btotal\b/i],
+];
+const SKIP = /sub\s*-?\s*total|total\s*(vat|tax|discount|qty|quantity|items?|units?|pages?)\b|vat\s*total|tax\s*total/i;
+const numsIn = (line) => [...line.replace(/(?:KES|KSHS?|Ksh?s?\.?)\s*/gi, ' ').matchAll(AMOUNT)].map((m) => Number(m[1].replace(/,/g, ''))).filter((n) => n > 0 && n < 1e10);
+export function findTotal(text) {
+  const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  let best = null;
+  lines.forEach((line, i) => {
+    if (SKIP.test(line) && !RULES[0][1].test(line)) return;
+    const rule = RULES.find(([, re]) => re.test(line));
+    if (!rule) return;
+    let nums = numsIn(line.slice(line.search(rule[1])));
+    if (!nums.length && lines[i + 1]) nums = numsIn(lines[i + 1]);
+    if (!nums.length) return;
+    const value = nums[nums.length - 1];
+    if (!best || rule[0] > best.rank || (rule[0] === best.rank && value >= best.value)) best = { rank: rule[0], value, line };
+  });
+  return best;
+}
+async function pdfText(file) {
+  const lib = await loadPdfjs();
+  const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), cMapUrl: `${PDFJS}/cmaps/`, cMapPacked: true, standardFontDataUrl: `${PDFJS}/standard_fonts/` }).promise;
+  const out = [];
+  try {
+    for (let n = 1; n <= Math.min(doc.numPages, 10); n++) {
+      const { items } = await (await doc.getPage(n)).getTextContent();
+      // Rebuild lines: items on the same height belong together, read left to right.
+      const rows = [];
+      for (const it of items) {
+        if (!it.str.trim()) continue;
+        const y = it.transform[5], x = it.transform[4];
+        let r = rows.find((row) => Math.abs(row.y - y) < 3);
+        if (!r) rows.push(r = { y, parts: [] });
+        r.parts.push({ x, s: it.str });
+      }
+      rows.sort((a, b) => b.y - a.y);
+      for (const r of rows) out.push(r.parts.sort((a, b) => a.x - b.x).map((p) => p.s).join('  '));
+    }
+  } finally { doc.destroy(); }
+  return out.join('\n');
+}
+let tesseract;
+async function imageText(file) {
+  tesseract ??= new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    s.onload = () => resolve(window.Tesseract); s.onerror = () => reject(new Error('Could not load the text reader'));
+    document.head.appendChild(s);
+  });
+  const T = await tesseract;
+  // Never leave the form waiting: give up after 90 seconds.
+  const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('Reading took too long')), 90000));
+  const { data } = await Promise.race([T.recognize(file, 'eng'), timeout]);
+  return data.text;
+}
+export async function detectTotal(file) {
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  const text = ext === 'pdf' || file.type === 'application/pdf' ? await pdfText(file)
+    : file.type.startsWith('image/') ? await imageText(file) : '';
+  return text ? findTotal(text) : null;
+}
+
+// ---------- pop-up preview ----------
+// Clicking any file link opens it in a pop-up on the same page instead of a new tab.
+// Images show as they are; PDFs are drawn page by page with pdf.js; other files offer a download.
+let previewOpen = null;
+function closePreview() { previewOpen?.remove(); previewOpen = null; document.body.classList.remove('no-scroll'); }
+export async function openPreview(href, name = 'File') {
+  closePreview();
+  const base = href.split('?')[0];
+  const box = document.createElement('div');
+  box.className = 'pv-backdrop';
+  box.innerHTML = `<div class="pv" role="dialog" aria-modal="true" aria-label="${esc(name)}">
+      <div class="pv-head"><div class="pv-name" title="${esc(name)}">${esc(name)}</div>
+        <a class="btn sm" href="${base}?download=1">Download</a>
+        <button type="button" class="sm pv-close" aria-label="Close">✕</button></div>
+      <div class="pv-body"><div class="pv-msg">Loading…</div></div></div>`;
+  document.body.appendChild(box); document.body.classList.add('no-scroll');
+  previewOpen = box;
+  box.addEventListener('click', (e) => { if (e.target === box || e.target.closest('.pv-close')) closePreview(); });
+  const body = box.querySelector('.pv-body');
+  try {
+    const res = await fetch(base);
+    if (!res.ok) throw new Error('load');
+    const blob = await res.blob();
+    if (previewOpen !== box) return;
+    const head = new Uint8Array(await blob.slice(0, 5).arrayBuffer());
+    const isPdf = blob.type === 'application/pdf' || String.fromCharCode(...head) === '%PDF-';
+    if (blob.type.startsWith('image/') && !blob.type.includes('tiff')) {
+      const url = URL.createObjectURL(blob);
+      body.innerHTML = `<img class="pv-img" src="${url}" alt="${esc(name)}">`;
+    } else if (isPdf) {
+      const lib = await loadPdfjs();
+      const doc = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), cMapUrl: `${PDFJS}/cmaps/`, cMapPacked: true, standardFontDataUrl: `${PDFJS}/standard_fonts/` }).promise;
+      body.innerHTML = '';
+      const width = Math.min(body.clientWidth - 24, 1100);
+      const pages = Math.min(doc.numPages, 30);
+      for (let n = 1; n <= pages && previewOpen === box; n++) {
+        const page = await doc.getPage(n);
+        const base1 = page.getViewport({ scale: 1 });
+        const ratio = window.devicePixelRatio || 1;
+        const vp = page.getViewport({ scale: (width / base1.width) * ratio });
+        const cv = document.createElement('canvas');
+        cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
+        cv.style.width = `${Math.round(vp.width / ratio)}px`;
+        cv.className = 'pv-page';
+        body.appendChild(cv);
+        await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      }
+      if (doc.numPages > pages) body.insertAdjacentHTML('beforeend', `<div class="pv-msg">Showing the first ${pages} of ${doc.numPages} pages. Download to see the rest.</div>`);
+      doc.destroy();
+    } else {
+      body.innerHTML = `<div class="pv-msg">This type of file can't be shown here.<br><br><a class="btn primary" href="${base}?download=1">Download it</a></div>`;
+    }
+  } catch {
+    if (previewOpen === box) body.innerHTML = `<div class="pv-msg">Could not show this file.<br><br><a class="btn primary" href="${base}?download=1">Download it</a></div>`;
+  }
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && previewOpen) closePreview(); });
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[href^="/api/files/"]');
+  if (!a || a.href.includes('download') || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+  e.preventDefault();
+  const holder = a.closest('.fc, .file-box, .art-panel, .lt, tr, li');
+  const name = a.dataset.name || holder?.querySelector('.fc-name, .name, #art-name')?.textContent?.trim() || a.getAttribute('title') || a.textContent.trim() || 'File';
+  openPreview(a.getAttribute('href'), name);
+});

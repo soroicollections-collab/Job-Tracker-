@@ -1,7 +1,7 @@
 // New-job form and the job workspace (information, files, quotations, progress, activity).
 import { ctx, $app, api, esc, ksh, fmtDate, when, dayOf, jobDate, isCompleted, statusText, progressBar, thumbBox, loadThumbs,
   toast, formData, armed, guard, trackDirty, uploadFiles, dropZone, pickFiles, fileSize, todayISO, kraText, fullTitle, printHtml,
-  downloadXlsx, jobRows, PREVIEWABLE, STATUS, qtyFmt, whoPill, wireWhoPills } from './core.js';
+  downloadXlsx, jobRows, PREVIEWABLE, STATUS, qtyFmt, whoPill, wireWhoPills, detectTotal } from './core.js';
 
 const field = (name, label, value, { type = 'text', req = false, wide = false, ph = '', attrs = '' } = {}) =>
   `<label class="${wide ? 'wide' : ''}">${label}${req ? ' <span class="req">*</span>' : ''}${type === 'textarea'
@@ -200,6 +200,33 @@ function descCard(j) {
   </section>`;
 }
 
+// Choosing a quote document reads its total, so nobody has to type it. The figure stays editable in case the reading is off.
+function wireAutoTotal(form) {
+  const note = form.querySelector('.auto-total');
+  form.file.addEventListener('change', async () => {
+    const file = form.file.files[0];
+    if (!file) return;
+    const btn = form.querySelector('[type=submit]');
+    note.className = 'hint auto-total'; note.textContent = 'Reading the total from the quote…'; btn.disabled = true;
+    try {
+      const found = await detectTotal(file);
+      if (form.file.files[0] !== file) return; // a different file was picked meanwhile
+      if (found) {
+        form.total.value = found.value;
+        note.className = 'hint auto-total ok';
+        note.textContent = `Found ${ksh(found.value)} on the quote. Check it matches, then save.`;
+        form.total.dispatchEvent(new Event('input', { bubbles: true }));
+      } else {
+        note.className = 'hint auto-total bad';
+        note.textContent = 'Could not find a total on this file. Please type it in.';
+        form.total.focus();
+      }
+    } catch {
+      note.className = 'hint auto-total bad'; note.textContent = 'Could not read this file. Please type the total in.';
+    } finally { btn.disabled = false; }
+  });
+}
+
 // ----- A. job information -----
 function tabInfo({ id, data, reload, el }) {
   const { job: j, suppliers, clients } = data;
@@ -300,7 +327,7 @@ function tabQuotes({ id, data, reload, el }) {
       : `<div class="new-quote">
           <label>Quote document (PDF or image)<input type="file" name="file" accept=".pdf,image/*" ${f ? '' : ''}></label>
           ${f ? `<p class="hint" style="margin-top:6px">Already uploaded: ${esc(f.name)}. Choose a file only to replace it.</p>` : ''}
-          <label style="margin-top:12px">Total amount (KSh)<input name="total" type="number" step="any" min="0" required placeholder="Total on the quote" style="font-weight:700;font-size:16px"></label>
+          <label style="margin-top:12px">Total amount (KSh)<input name="total" type="number" step="any" min="0" required placeholder="Read from the quote when you choose it" style="font-weight:700;font-size:16px"></label><p class="hint auto-total" aria-live="polite"></p>
         </div>
         <div class="form-foot" style="margin-top:14px">${j[`${p}_cancel`] ? '' : ''}<button class="primary sm" type="submit">Save ${p === 'bq' ? 'Before' : 'After'} quote</button></div>`}
     </form>`;
@@ -315,8 +342,8 @@ function tabQuotes({ id, data, reload, el }) {
     ${c.warnings.map((w) => `<div class="warn">${esc(w)}</div>`).join('')}
     <div class="row flow-label" style="margin-top:${c.warnings.length ? 16 : 0}px"><span class="spacer">1 · Quotes</span>${whoPill(stageDone(4) ? 5 : 4, assignee(stageDone(4) ? 5 : 4), users)}</div>
     <div class="grid-2" style="margin-bottom:16px">
-      ${qcard('bq', 'Before quote', 'Before · Original printer quote', 'What the printer charges. Upload their quotation and enter the total.', "printer's quote")}
-      ${qcard('aq', 'After quote', 'After · Revised client quote', 'Your revised quotation to the client.', 'revised quote')}
+      ${qcard('bq', 'Before quote', 'Before · Original printer quote', 'What the printer charges. Upload their quotation and the total is read from it.', "printer's quote")}
+      ${qcard('aq', 'After quote', 'After · Revised client quote', 'Your revised quotation to the client. The total is read from the file.', 'revised quote')}
     </div>
     <div class="fin-strip card">
       <div><span class="lbl">Difference (your commission)</span><span class="val" style="color:var(--accent)">${ksh(c.expected)}</span>
@@ -385,6 +412,7 @@ function tabQuotes({ id, data, reload, el }) {
     const p = f.dataset.q;
     if (!f.total) return; // saved quotes are read-only
     trackDirty(f);
+    wireAutoTotal(f);
     f.addEventListener('submit', (e) => { e.preventDefault(); guard(async () => {
       const file = f.file.files[0];
       if (!file && !latest(f.dataset.kind)) throw new Error('Please choose the quote document to upload');
@@ -404,12 +432,13 @@ function tabQuotes({ id, data, reload, el }) {
     form.querySelector('.totals').outerHTML = '';
     form.querySelector('.form-foot').outerHTML = `<div class="new-quote" style="margin-top:12px">
         <label>New quote document (PDF or image)<input type="file" name="file" accept=".pdf,image/*" required></label>
-        <label style="margin-top:12px">New total amount (KSh)<input name="total" type="number" step="any" min="0" required style="font-weight:700;font-size:16px"></label>
+        <label style="margin-top:12px">New total amount (KSh)<input name="total" type="number" step="any" min="0" required placeholder="Read from the quote when you choose it" style="font-weight:700;font-size:16px"></label><p class="hint auto-total" aria-live="polite"></p>
       </div>
       <div class="form-foot" style="margin-top:14px"><button type="button" class="sm ghost" data-cancel-replace>Cancel</button><button class="primary sm" type="submit">Save new quote</button></div>`;
     form.querySelectorAll('p.hint')[1]?.remove();
     form.querySelector('[data-cancel-replace]').addEventListener('click', () => reload('quotes'));
     trackDirty(form);
+    wireAutoTotal(form);
     form.addEventListener('submit', (e) => { e.preventDefault(); guard(async () => {
       await uploadFiles(id, kind, [form.file.files[0]]);
       await api('PATCH', `/api/jobs/${id}`, { [`${p}_amount`]: form.total.value, [`${p}_vat`]: null, [`${p}_date`]: todayISO() });
