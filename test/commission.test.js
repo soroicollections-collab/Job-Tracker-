@@ -63,3 +63,13 @@ test('summary adds up totals and counts', () => {
   assert.equal(s.commission_pending, 200); assert.equal(s.commission_due_now, 200);
   assert.equal(s.before_total, 1110); assert.equal(s.after_total, 1820);
 });
+
+test('no after quote: After equals Before, so the difference is 0 unless set by hand', () => {
+  const c = computeCommission({ via: 'Sahil', stage: 6, bq_amount: 696, no_after: true });
+  assert.equal(c.after, 696); assert.equal(c.difference, 0); assert.equal(c.expected, 0);
+  assert.equal(c.warnings.some((w) => w.includes('After')), false);
+  const fixed = computeCommission({ via: 'Sahil', stage: 6, bq_amount: 696, no_after: true, commission_fixed: 70 });
+  assert.equal(fixed.expected, 70);
+  // An After quote entered later wins.
+  assert.equal(computeCommission({ via: 'Sahil', stage: 6, bq_amount: 696, aq_amount: 1800, no_after: true }).after, 1800);
+});

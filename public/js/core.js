@@ -427,9 +427,13 @@ document.addEventListener('click', (e) => {
 // The four sections of the Quotes page, in order. The first one not finished is where the job is.
 export const SECTIONS = ['Quotes', 'LPO', 'Printing & delivery', 'Payments'];
 export function whereNow(j) {
+  // Set by hand with "Status update".
+  if (j.here >= 1 && j.here <= 4) return { n: j.here, label: SECTIONS[j.here - 1], manual: true };
+  if (j.here === 5) return { n: 0, label: 'Done', manual: true };
   const c = j.commission || {};
   if (j.completed_at || j.stage >= 8 || c.status === 'received') return { n: 0, label: 'Done' };
-  if (c.before == null || c.after == null) return { n: 1, label: SECTIONS[0] };
+  // Quotes are done once both are in (or "No after quote" was pressed), or once an LPO has come in anyway.
+  if ((c.before == null || c.after == null) && !j.has_lpo) return { n: 1, label: SECTIONS[0] };
   if (j.stage < 6 || (j.has_lpo === false && j.stage < 7)) return { n: 2, label: SECTIONS[1] };
   if (j.stage < 7) return { n: 3, label: SECTIONS[2] };
   if (!(c.expected > 0)) return { n: 0, label: 'Done' };

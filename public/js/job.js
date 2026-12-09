@@ -1,7 +1,7 @@
 // New-job form and the job workspace (information, files, quotations, progress, activity).
 import { ctx, $app, api, esc, ksh, fmtDate, when, dayOf, jobDate, isCompleted, statusText, progressBar, thumbBox, loadThumbs,
   toast, formData, armed, guard, trackDirty, uploadFiles, dropZone, pickFiles, fileSize, todayISO, kraText, fullTitle, printHtml,
-  downloadXlsx, jobRows, PREVIEWABLE, STATUS, qtyFmt, whoPill, wireWhoPills, detectTotal, whereNow, nowChip } from './core.js';
+  downloadXlsx, jobRows, PREVIEWABLE, STATUS, qtyFmt, whoPill, wireWhoPills, detectTotal, whereNow, nowChip, SECTIONS } from './core.js';
 
 const field = (name, label, value, { type = 'text', req = false, wide = false, ph = '', attrs = '' } = {}) =>
   `<label class="${wide ? 'wide' : ''}">${label}${req ? ' <span class="req">*</span>' : ''}${type === 'textarea'
@@ -392,6 +392,13 @@ function tabQuotes({ id, data, reload, el }) {
       : `<div class="file-box drop" data-up="${esc(kind)}" role="button" tabindex="0">Upload the ${what} (PDF or image), or drop it here</div>`;
   };
   const qcard = (p, kind, title, help, what) => {
+    if (p === 'aq' && j.no_after && j.aq_amount == null) {
+      return `<div class="card quote-card no-after" data-q-none>
+        <div class="kicker">${title}</div>
+        <div class="no-after-box"><b>No After quote</b><span>The job continues on the printer's Before quote${c.before != null ? ` (${ksh(c.before)})` : ''}.</span></div>
+        <p class="hint" style="margin-top:8px">The difference is KSh 0. If the printer pays you a commission anyway, use Adjust commission below.</p>
+        <div class="form-foot" style="margin-top:14px"><button type="button" class="sm" id="undo-no-after">Add an After quote after all</button></div></div>`;
+    }
     const amt = j[`${p}_amount`], vat = j[`${p}_vat`];
     const total = amt == null ? null : amt + (vat || 0);
     const f = latest(kind);
@@ -410,7 +417,7 @@ function tabQuotes({ id, data, reload, el }) {
           ${f ? `<p class="hint" style="margin-top:6px">Already uploaded: ${esc(f.name)}. Choose a file only to replace it.</p>` : ''}
           <label style="margin-top:12px">Total amount (KSh)<input name="total" type="number" step="any" min="0" required placeholder="Read from the quote when you choose it" style="font-weight:700;font-size:16px"></label><p class="hint auto-total" aria-live="polite"></p>
         </div>
-        <div class="form-foot" style="margin-top:14px">${j[`${p}_cancel`] ? '' : ''}<button class="primary sm" type="submit">Save ${p === 'bq' ? 'Before' : 'After'} quote</button></div>`}
+        <div class="form-foot" style="margin-top:14px">${p === 'aq' ? '<button type="button" class="sm" id="no-after">No After quote</button>' : ''}<button class="primary sm" type="submit">Save ${p === 'bq' ? 'Before' : 'After'} quote</button></div>`}
     </form>`;
   };
   const here = whereNow(j).n;
@@ -429,7 +436,15 @@ function tabQuotes({ id, data, reload, el }) {
       ${past.length > 1 ? `<details class="note-hist"><summary>Earlier updates (${past.length - 1})</summary><ul>${past.slice(1, 11).map((a) => `<li><span>${esc(a.action.slice(prefix.length))}</span><span class="hint">${a.user ? esc(a.user) + ' · ' : ''}${when(a.at)}</span></li>`).join('')}</ul></details>` : ''}`;
   };
 
+  const w = whereNow(j);
+  const statusBar = `<div class="card status-bar">
+      <div class="row" style="gap:10px;flex-wrap:wrap"><b>Status update</b><span class="hint spacer">Click where this job is now.${w.manual ? '' : ' (Worked out automatically until you choose.)'}</span>
+        ${w.manual ? '<button type="button" class="sm ghost" data-here="">Back to automatic</button>' : ''}</div>
+      <div class="status-steps">${[...SECTIONS, 'Done'].map((name, i) => { const n = i + 1; const on = n <= 4 ? w.n === n : w.n === 0;
+        return `<button type="button" class="st ${on ? (n === 5 ? 'on done' : 'on') : ''}" data-here="${n}">${n <= 4 ? `<span class="num">${n}</span>` : '✓ '}${esc(name)}</button>`; }).join('')}</div>
+    </div>`;
   el.innerHTML = `
+    ${statusBar}
     ${c.warnings.map((w) => `<div class="warn">${esc(w)}</div>`).join('')}
     <div class="quote-sec${nowCls(1)}">
     <div class="row flow-label" style="margin-top:${c.warnings.length ? 16 : 0}px"><span class="spacer">1 · Quotes ${nowTag(1)}</span>${whoPill(stageDone(4) ? 5 : 4, assignee(stageDone(4) ? 5 : 4), users)}</div>
@@ -490,6 +505,18 @@ function tabQuotes({ id, data, reload, el }) {
       toast(`${p === 'bq' ? 'Before' : 'After'} quote saved`); await reload('quotes');
     }); });
   });
+  el.querySelectorAll('[data-here]').forEach((b) => b.addEventListener('click', () => guard(async () => {
+    const v = b.dataset.here === '' ? null : Number(b.dataset.here);
+    await api('PATCH', `/api/jobs/${id}`, { here: v });
+    toast(v == null ? 'Status worked out automatically again' : `Status: ${v === 5 ? 'Done' : SECTIONS[v - 1]}`); await reload('quotes');
+    if (v && v <= 4) document.querySelector('.now-step')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  })));
+  document.getElementById('no-after')?.addEventListener('click', () => guard(async () => {
+    await api('PATCH', `/api/jobs/${id}`, { no_after: true }); toast('No After quote: continuing on the Before quote'); await reload('quotes');
+  }));
+  document.getElementById('undo-no-after')?.addEventListener('click', () => guard(async () => {
+    await api('PATCH', `/api/jobs/${id}`, { no_after: false }); await reload('quotes');
+  }));
   // "Replace quote" reopens the card for a new document and total.
   el.querySelectorAll('[data-replace]').forEach((b) => b.addEventListener('click', () => {
     const p = b.dataset.replace;

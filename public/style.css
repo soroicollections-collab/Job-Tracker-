@@ -557,3 +557,17 @@ form.drag-over .paste-box { border-color: var(--accent); background: rgba(79,70,
 .camp-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
 .camp-list .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .camp-table td, .camp-table th { padding: 8px 6px; }
+
+/* "No After quote" */
+.no-after-box { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; padding: 14px; border-radius: 12px; background: rgba(5,150,105,.07); border: 1px solid rgba(5,150,105,.25); }
+.no-after-box b { color: #047857; }
+
+/* Status update: choose where the job is */
+.status-bar { margin-bottom: 16px; padding: 14px 16px; }
+.status-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.status-steps .st { justify-content: center; gap: 6px; font-weight: 600; font-size: 13px; padding: 10px 8px; border-radius: 12px; background: #fff; border: 1px solid rgba(15,23,42,.12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status-steps .st .num { display: inline-flex; width: 20px; height: 20px; border-radius: 50%; align-items: center; justify-content: center; font-size: 11px; background: rgba(15,23,42,.06); }
+.status-steps .st.on { background: #DC2626; border-color: #DC2626; color: #fff; animation: nowPulse 1.8s ease-in-out infinite; }
+.status-steps .st.on .num { background: rgba(255,255,255,.25); color: #fff; }
+.status-steps .st.on.done { background: #059669; border-color: #059669; animation: none; }
+@media (max-width: 700px) { .status-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
