@@ -502,3 +502,34 @@ body.no-scroll { overflow: hidden; }
 .pv-page { background: #fff; box-shadow: 0 2px 10px rgba(15,23,42,.12); max-width: 100%; }
 .pv-msg { margin: auto; text-align: center; color: #475569; padding: 30px; }
 @media (max-width: 600px) { .pv-backdrop { padding: 0; } .pv { border-radius: 0; height: 100%; } }
+/* quote: paste a screenshot or choose a file */
+.lbl-like { font-size: 13px; font-weight: 500; color: var(--muted, #475569); margin: 10px 0 6px; }
+.paste-box { border: 2px dashed rgba(79,70,229,.35); border-radius: 12px; padding: 18px 14px; text-align: center; color: var(--accent); font-weight: 500; font-size: 13px; background: rgba(79,70,229,.04); cursor: text; caret-color: transparent; outline: none; }
+.paste-box:focus { border-color: var(--accent); background: rgba(79,70,229,.09); }
+form.drag-over .paste-box { border-color: var(--accent); background: rgba(79,70,229,.12); }
+.picked .file-box { margin-top: 10px; }
+.paste-thumb { width: 44px; height: 54px; object-fit: cover; border-radius: 6px; border: 1px solid rgba(15,23,42,.1); flex: none; }
+/* status notes for delivery and payments */
+.note-now { background: rgba(79,70,229,.06); border-left: 3px solid var(--accent); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+.note-text { font-size: 15px; font-weight: 600; white-space: pre-wrap; }
+.note-input textarea { min-height: 60px; }
+.note-hist { margin-top: 10px; font-size: 13px; }
+.note-hist summary { cursor: pointer; color: var(--muted, #64748b); }
+.note-hist ul { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+.note-hist li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid rgba(15,23,42,.06); }
+.pay-line { margin-top: 10px; }
+/* where the job is now: the current section is red and gently flashes */
+@keyframes nowPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(220,38,38,.45); } 50% { box-shadow: 0 0 0 7px rgba(220,38,38,0); } }
+.now-step { border: 2px solid #DC2626 !important; animation: nowPulse 1.8s ease-in-out infinite; }
+.quote-sec.now-step { border-radius: 18px; padding: 14px; margin: -2px -2px 0; background: rgba(220,38,38,.03); }
+.now-step .section-title h2 { color: #B91C1C; }
+.now-step .step-num { background: #DC2626; color: #fff; border-color: #DC2626; }
+.now-tag { display: inline-block; background: #DC2626; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; margin-left: 8px; vertical-align: middle; }
+.flow-label .now-tag { margin-left: 10px; }
+.now-chip { display: inline-flex; align-items: center; gap: 6px; background: #FEE2E2; color: #B91C1C; border: 1px solid #FCA5A5; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+.now-chip::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #DC2626; animation: nowDot 1.4s ease-in-out infinite; }
+.now-chip.done { background: #D1FAE5; color: #047857; border-color: #6EE7B7; }
+.now-chip.done::before { background: #059669; animation: none; }
+@keyframes nowDot { 50% { opacity: .25; } }
+.job-head .now-chip { margin-left: 2px; }
+@media (prefers-reduced-motion: reduce) { .now-step, .now-chip::before { animation: none; } }

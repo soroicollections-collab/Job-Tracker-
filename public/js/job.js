@@ -1,7 +1,7 @@
 // New-job form and the job workspace (information, files, quotations, progress, activity).
 import { ctx, $app, api, esc, ksh, fmtDate, when, dayOf, jobDate, isCompleted, statusText, progressBar, thumbBox, loadThumbs,
   toast, formData, armed, guard, trackDirty, uploadFiles, dropZone, pickFiles, fileSize, todayISO, kraText, fullTitle, printHtml,
-  downloadXlsx, jobRows, PREVIEWABLE, STATUS, qtyFmt, whoPill, wireWhoPills, detectTotal } from './core.js';
+  downloadXlsx, jobRows, PREVIEWABLE, STATUS, qtyFmt, whoPill, wireWhoPills, detectTotal, whereNow, nowChip } from './core.js';
 
 const field = (name, label, value, { type = 'text', req = false, wide = false, ph = '', attrs = '' } = {}) =>
   `<label class="${wide ? 'wide' : ''}">${label}${req ? ' <span class="req">*</span>' : ''}${type === 'textarea'
@@ -77,6 +77,7 @@ export async function viewJob(id, tabArg) {
   lastTab = tab;
   const data = await api('GET', `/api/jobs/${id}`);
   const { job: j, files, stages, activity } = data;
+  j.has_lpo = !!j.lpo_number || files.some((f) => f.kind === 'LPO');
   const c = j.commission;
   const done = isCompleted(j);
   document.title = `${fullTitle(j)} · Soud`;
@@ -88,13 +89,13 @@ export async function viewJob(id, tabArg) {
     <div class="job-head">
       <div class="grow">
         <div class="row" style="gap:8px;margin-bottom:8px"><span class="hint" style="font-weight:500">${esc(j.ref)}</span>
-          <span class="tag ${done ? 'ok' : 'owed'}">${esc(statusText(j))}</span>
+          <span class="tag ${done ? 'ok' : 'owed'}">${esc(statusText(j))}</span>${nowChip(j)}
           ${j.completed_at ? '<span class="tag muted">Filed as completed</span>' : ''}</div>
         <h1>${esc(j.item)}</h1>
         <div class="job-sub">${esc(j.client)}<span class="sep">·</span>${j.kra_pin ? `KRA ${esc(j.kra_pin)}` : '<span class="kra-missing">KRA PIN missing</span>'}<span class="sep">·</span><span class="muted">Printer: ${esc(j.supplier || 'not set')}</span></div>
       </div>
       <button id="pdf">Export PDF</button>
-      ${next ? `<button class="primary" id="advance">Mark “${esc(ctx.STAGES[next - 1])}” done</button>` : ''}
+      ${whereNow(j).n === 1 ? '<button class="primary" id="go-sec" data-go=".quote-sec">Add the quotes</button>' : (next === 6 || whereNow(j).n === 2) && !j.has_lpo ? '<button class="primary" id="go-sec" data-go="#lpo">Upload the LPO</button>' : next ? `<button class="primary" id="advance">Mark “${esc(ctx.STAGES[next - 1])}” done</button>` : ''}
     </div>
     <div class="strip">
       <div><div class="lbl">Progress · step ${j.stage} of 8</div><div style="margin-top:10px">${progressBar(j.stage, done)}</div>
@@ -121,6 +122,11 @@ export async function viewJob(id, tabArg) {
     lastTab = b.dataset.tab; viewJob(id, b.dataset.tab);
   }));
   document.getElementById('pdf').addEventListener('click', () => printJob(data));
+  document.getElementById('go-sec')?.addEventListener('click', async (e) => {
+    const target = e.currentTarget.dataset.go;
+    if (lastTab !== 'quotes') { history.replaceState(null, '', `#/job/${id}/quotes`); lastTab = 'quotes'; await viewJob(id, 'quotes'); }
+    document.querySelector(target)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
   document.getElementById('advance')?.addEventListener('click', (e) => guard(async () => {
     e.target.disabled = true;
     await api('POST', `/api/jobs/${id}/stages/${next}`, { done: true });
@@ -203,28 +209,50 @@ function descCard(j) {
 // Choosing a quote document reads its total, so nobody has to type it. The figure stays editable in case the reading is off.
 function wireAutoTotal(form) {
   const note = form.querySelector('.auto-total');
-  form.file.addEventListener('change', async () => {
-    const file = form.file.files[0];
+  const paste = form.querySelector('[data-paste]');
+  const picked = form.querySelector('.picked');
+  const use = async (file) => {
     if (!file) return;
+    form._quoteFile = file;
+    form.dispatchEvent(new Event('input', { bubbles: true }));
+    const isImg = file.type.startsWith('image/');
+    picked.innerHTML = `<div class="file-box">${isImg ? `<img class="paste-thumb" alt="">` : `<div class="file-icon">${esc((file.name.split('.').pop() || 'file').slice(0, 4))}</div>`}
+      <div class="grow"><div class="name">${esc(file.name)}</div><div class="hint">Ready to save</div></div><button type="button" class="sm ghost" data-clear>Remove</button></div>`;
+    if (isImg) picked.querySelector('img').src = URL.createObjectURL(file);
+    picked.querySelector('[data-clear]').addEventListener('click', () => { form._quoteFile = null; picked.innerHTML = ''; note.textContent = ''; });
     const btn = form.querySelector('[type=submit]');
     note.className = 'hint auto-total'; note.textContent = 'Reading the total from the quote…'; btn.disabled = true;
     try {
       const found = await detectTotal(file);
-      if (form.file.files[0] !== file) return; // a different file was picked meanwhile
+      if (form._quoteFile !== file) return; // a different file was picked meanwhile
       if (found) {
         form.total.value = found.value;
         note.className = 'hint auto-total ok';
         note.textContent = `Found ${ksh(found.value)} on the quote. Check it matches, then save.`;
-        form.total.dispatchEvent(new Event('input', { bubbles: true }));
       } else {
         note.className = 'hint auto-total bad';
-        note.textContent = 'Could not find a total on this file. Please type it in.';
+        note.textContent = 'Could not find a total on this quote. Please type it in.';
         form.total.focus();
       }
     } catch {
-      note.className = 'hint auto-total bad'; note.textContent = 'Could not read this file. Please type the total in.';
+      note.className = 'hint auto-total bad'; note.textContent = 'Could not read this quote. Please type the total in.';
     } finally { btn.disabled = false; }
+  };
+  form.file.addEventListener('change', () => use(form.file.files[0]));
+  form.querySelector('[data-choose]').addEventListener('click', () => form.file.click());
+  // Pasting a screenshot: the image on the clipboard becomes the quote document.
+  paste.addEventListener('paste', (e) => {
+    e.preventDefault();
+    const item = [...(e.clipboardData?.items || [])].find((i) => i.kind === 'file');
+    const blob = item?.getAsFile();
+    if (!blob) { toast('Nothing to paste. Copy the quote image first, then paste here.', true); return; }
+    const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+    const named = blob.name && blob.name !== 'image.png' ? blob : new File([blob], `pasted-quote-${todayISO()}.${ext}`, { type: blob.type });
+    use(named);
   });
+  paste.addEventListener('beforeinput', (e) => { if (e.inputType !== 'insertFromPaste') e.preventDefault(); }); // keep the box text fixed
+  paste.addEventListener('drop', (e) => e.preventDefault());
+  dropZone(form, (files) => use(files[0]));
 }
 
 // ----- A. job information -----
@@ -325,24 +353,37 @@ function tabQuotes({ id, data, reload, el }) {
         <p class="hint" style="margin-top:8px">${j[`${p}_date`] ? `Entered ${fmtDate(j[`${p}_date`])}. ` : ''}To change it, replace the quote.</p>
         <div class="form-foot" style="margin-top:14px"><button type="button" class="sm" data-replace="${p}">Replace quote</button></div>`
       : `<div class="new-quote">
-          <label>Quote document (PDF or image)<input type="file" name="file" accept=".pdf,image/*" ${f ? '' : ''}></label>
+          <div class="lbl-like">Quote document</div><div class="quote-in"><div class="paste-box" contenteditable="true" spellcheck="false" data-paste aria-label="Paste the quote here">Click here and paste a screenshot of the quote (Ctrl+V)</div>
+            <div class="row" style="gap:8px;margin-top:8px"><button type="button" class="sm" data-choose>Choose a file</button><span class="hint">or drop a PDF / image on this card</span></div>
+            <input type="file" name="file" accept=".pdf,image/*" hidden><div class="picked"></div></div>
           ${f ? `<p class="hint" style="margin-top:6px">Already uploaded: ${esc(f.name)}. Choose a file only to replace it.</p>` : ''}
           <label style="margin-top:12px">Total amount (KSh)<input name="total" type="number" step="any" min="0" required placeholder="Read from the quote when you choose it" style="font-weight:700;font-size:16px"></label><p class="hint auto-total" aria-live="polite"></p>
         </div>
         <div class="form-foot" style="margin-top:14px">${j[`${p}_cancel`] ? '' : ''}<button class="primary sm" type="submit">Save ${p === 'bq' ? 'Before' : 'After'} quote</button></div>`}
     </form>`;
   };
-  const head = (n, title, done, extra = '', stage = null) => `<div class="section-title"><span class="step-num ${done ? 'done' : ''}">${done ? '✓' : n}</span><h2>${title}</h2>${extra}${stage ? whoPill(stage, assignee(stage), users) : ''}</div>`;
+  const here = whereNow(j).n;
+  const nowTag = (n) => (here === n ? '<span class="now-tag">We are here</span>' : '');
+  const nowCls = (n) => (here === n ? ' now-step' : '');
+  const head = (n, title, done, extra = '', stage = null) => `<div class="section-title"><span class="step-num ${done ? 'done' : ''}">${done ? '✓' : n}</span><h2>${title}</h2>${nowTag(n)}${extra}${stage ? whoPill(stage, assignee(stage), users) : ''}</div>`;
   const opt = (v, cur) => `<option ${v === cur ? 'selected' : ''}>${v}</option>`;
   const fin = (label, value, cls = '', sub = '') => `<div class="fin ${cls}"><div class="lbl">${label}</div><div class="val">${value}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
   const commState = c.status === 'received' ? ['Received in full', 'ok'] : c.received > 0 ? ['Part received', 'owed'] : c.expected === 0 ? ['No commission', 'muted'] : ['Not received yet', ''];
-  const printerState = j.printer_paid_status || 'Not paid';
+  // A running status note: the latest one shows big, earlier updates stay listed underneath.
+  const noteBlock = (name, current, prefix, ph) => {
+    const past = data.activity.filter((a) => a.action.startsWith(prefix));
+    const latestUp = past[0];
+    return `${current ? `<div class="note-now"><div class="note-text">${esc(current)}</div>${latestUp ? `<div class="hint">${latestUp.user ? esc(latestUp.user) + ' · ' : ''}${when(latestUp.at)}</div>` : ''}</div>` : ''}
+      <label class="note-input">${current ? 'Update the note' : 'Add a note'}<textarea name="${name}" rows="2" placeholder="${esc(ph)}">${esc(current || '')}</textarea></label>
+      ${past.length > 1 ? `<details class="note-hist"><summary>Earlier updates (${past.length - 1})</summary><ul>${past.slice(1, 11).map((a) => `<li><span>${esc(a.action.slice(prefix.length))}</span><span class="hint">${a.user ? esc(a.user) + ' · ' : ''}${when(a.at)}</span></li>`).join('')}</ul></details>` : ''}`;
+  };
 
   el.innerHTML = `
     ${c.warnings.map((w) => `<div class="warn">${esc(w)}</div>`).join('')}
-    <div class="row flow-label" style="margin-top:${c.warnings.length ? 16 : 0}px"><span class="spacer">1 · Quotes</span>${whoPill(stageDone(4) ? 5 : 4, assignee(stageDone(4) ? 5 : 4), users)}</div>
+    <div class="quote-sec${nowCls(1)}">
+    <div class="row flow-label" style="margin-top:${c.warnings.length ? 16 : 0}px"><span class="spacer">1 · Quotes ${nowTag(1)}</span>${whoPill(stageDone(4) ? 5 : 4, assignee(stageDone(4) ? 5 : 4), users)}</div>
     <div class="grid-2" style="margin-bottom:16px">
-      ${qcard('bq', 'Before quote', 'Before · Original printer quote', 'What the printer charges. Upload their quotation and the total is read from it.', "printer's quote")}
+      ${qcard('bq', 'Before quote', 'Before · Original printer quote', 'What the printer charges. Paste or upload their quotation and the total is read from it.', "printer's quote")}
       ${qcard('aq', 'After quote', 'After · Revised client quote', 'Your revised quotation to the client. The total is read from the file.', 'revised quote')}
     </div>
     <div class="fin-strip card">
@@ -351,53 +392,27 @@ function tabQuotes({ id, data, reload, el }) {
       <button type="button" class="sm" id="adj">Adjust commission</button>
     </div>
     <div id="panel"></div>
+    </div>
 
-    <form class="card" id="lpo" style="margin-top:16px">
-      ${head(2, 'LPO from the client', stageDone(6), '', 6)}
+    <form class="card${nowCls(2)}" id="lpo" style="margin-top:16px">
+      ${head(2, 'LPO from the client', stageDone(6) && j.has_lpo, stageDone(7) && !j.has_lpo ? '<span class="tag owed">No LPO uploaded</span>' : '', 6)}
       ${fileBox('LPO', 'LPO')}
       <div class="fields">${field('lpo_number', 'LPO number', j.lpo_number)}${field('lpo_date', 'LPO date', j.lpo_date, { type: 'date' })}${field('lpo_amount', 'LPO amount (KSh)', j.lpo_amount, { type: 'number' })}</div>
       <div class="form-foot"><button class="sm primary" type="submit">Save LPO</button></div>
     </form>
 
-    <form class="card" id="printing" style="margin-top:16px">
-      ${head(3, 'Printing & delivery', stageDone(7), j.delivered_on ? `<span class="tag ok">Delivered ${fmtDate(j.delivered_on)}</span>` : j.expected_delivery ? `<span class="tag owed">Due ${fmtDate(j.expected_delivery)}</span>` : '', 7)}
-      <div class="fields">
-        ${field('print_start', 'Printing starts', j.print_start, { type: 'date' })}
-        ${field('print_done', 'Printing done by', j.print_done, { type: 'date' })}
-        ${field('expected_delivery', 'Expected delivery', j.expected_delivery, { type: 'date' })}
-        ${field('delivered_on', 'Delivered on', j.delivered_on, { type: 'date' })}
-      </div>
-      <p class="hint" style="margin-top:10px">Entering “Delivered on” marks the job as delivered. Upload a delivery note under Artwork &amp; files if you have one.</p>
-      <div class="form-foot"><button class="sm primary" type="submit">Save printing &amp; delivery</button></div>
+    <form class="card note-card${nowCls(3)}" id="printing" style="margin-top:16px">
+      ${head(3, 'Printing & delivery', stageDone(7), stageDone(7) ? '<span class="tag ok">Delivered</span>' : '', 7)}
+      ${noteBlock('delivery_note', j.delivery_note, 'Delivery update: ', 'Where has it reached? e.g. At the printer, delivery yet to confirm')}
+      <div class="form-foot">${stageDone(7) ? '' : '<button type="button" class="sm" id="mark-delivered">Mark as delivered</button>'}<button class="sm primary" type="submit">Save note</button></div>
     </form>
 
-    <div class="card" style="margin-top:16px">
-      ${head(4, 'Payments', c.status === 'received' && printerState === 'Paid', '', 8)}
-      <div class="grid-2" style="gap:20px">
-        <form class="pay-box" id="printerpay">
-          <div class="row"><h3 class="spacer">Payment to the printer</h3><span class="tag ${printerState === 'Paid' ? 'ok' : printerState === 'Part paid' ? 'owed' : ''}">${printerState}</span></div>
-          <div class="fields" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:12px">
-            <label class="wide">Payment terms<input name="payment_terms" value="${esc(j.payment_terms || '')}" placeholder="e.g. 50% deposit, balance on delivery"></label>
-            <label>Status<select name="printer_paid_status">${['Not paid', 'Part paid', 'Paid'].map((v) => opt(v, printerState)).join('')}</select></label>
-            ${field('printer_paid_amount', 'Amount paid (KSh)', j.printer_paid_amount, { type: 'number', ph: c.before != null ? String(c.before) : '' })}
-            ${field('printer_paid_date', 'Date paid', j.printer_paid_date, { type: 'date' })}
-            <div class="hint" style="align-self:end;padding-bottom:10px">Printer's total: <b>${ksh(c.before)}</b></div>
-          </div>
-          <div class="form-foot"><button class="sm primary" type="submit">Save printer payment</button></div>
-        </form>
-        <form class="pay-box" id="commpay">
-          <div class="row"><h3 class="spacer">Commission from the printer</h3><span class="tag ${commState[1]}">${commState[0]}</span></div>
-          <div class="fin-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px">
-            ${fin('Agreed', ksh(c.expected), 'dark')}${fin('Received', ksh(c.expected == null && !c.received ? null : c.received), 'good')}${fin('Outstanding', ksh(c.outstanding), 'owe')}
-          </div>
-          <div class="fields" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px">
-            ${field('commission_received_amount', 'Total received so far (KSh)', j.commission_received_amount ?? (c.received || ''), { type: 'number' })}
-            ${field('commission_received_date', 'Date received', j.commission_received_date, { type: 'date' })}
-          </div>
-          <div class="form-foot">${c.expected ? `<button type="button" class="sm" id="fullpaid">Mark fully received</button>` : ''}<button class="sm primary" type="submit">Save commission</button></div>
-        </form>
-      </div>
-    </div>
+    <form class="card note-card${nowCls(4)}" id="payments" style="margin-top:16px">
+      ${head(4, 'Payments', c.status === 'received', `<span class="tag ${commState[1]}">Commission: ${commState[0]}</span>`, 8)}
+      ${noteBlock('payment_note', j.payment_note, 'Payment update: ', 'Where has it reached? e.g. Printer paid 50%, commission not yet sent')}
+      <div class="hint pay-line">Commission on this job: <b>${ksh(c.expected)}</b>${c.received ? ` · received ${ksh(c.received)}` : ''}</div>
+      <div class="form-foot">${c.expected > 0 && c.status !== 'received' ? '<button type="button" class="sm" id="fullpaid">Commission received in full</button>' : ''}<button class="sm primary" type="submit">Save note</button></div>
+    </form>
     ${quotes.length ? `<div class="card" style="margin-top:16px"><div class="section-title"><h2>Earlier supplier quotes</h2><span class="hint">Recorded before the redesign, kept for reference.</span></div>
       <table class="data"><thead><tr><th>Supplier</th><th class="r">Amount</th><th>Notes</th><th>Added</th></tr></thead><tbody>
       ${quotes.map((q) => `<tr><td>${esc(q.supplier)}${q.chosen ? ' <span class="tag">chosen</span>' : ''}</td><td class="r">${ksh(q.amount)}</td><td>${esc(q.notes || '')}</td><td>${fmtDate(dayOf(q.created_at))}</td></tr>`).join('')}
@@ -414,7 +429,7 @@ function tabQuotes({ id, data, reload, el }) {
     trackDirty(f);
     wireAutoTotal(f);
     f.addEventListener('submit', (e) => { e.preventDefault(); guard(async () => {
-      const file = f.file.files[0];
+      const file = f._quoteFile;
       if (!file && !latest(f.dataset.kind)) throw new Error('Please choose the quote document to upload');
       const btn = f.querySelector('[type=submit]'); btn.disabled = true;
       try {
@@ -431,7 +446,9 @@ function tabQuotes({ id, data, reload, el }) {
     const kind = form.dataset.kind;
     form.querySelector('.totals').outerHTML = '';
     form.querySelector('.form-foot').outerHTML = `<div class="new-quote" style="margin-top:12px">
-        <label>New quote document (PDF or image)<input type="file" name="file" accept=".pdf,image/*" required></label>
+        <div class="lbl-like">New quote document</div><div class="quote-in"><div class="paste-box" contenteditable="true" spellcheck="false" data-paste aria-label="Paste the quote here">Click here and paste a screenshot of the quote (Ctrl+V)</div>
+            <div class="row" style="gap:8px;margin-top:8px"><button type="button" class="sm" data-choose>Choose a file</button><span class="hint">or drop a PDF / image on this card</span></div>
+            <input type="file" name="file" accept=".pdf,image/*" hidden><div class="picked"></div></div>
         <label style="margin-top:12px">New total amount (KSh)<input name="total" type="number" step="any" min="0" required placeholder="Read from the quote when you choose it" style="font-weight:700;font-size:16px"></label><p class="hint auto-total" aria-live="polite"></p>
       </div>
       <div class="form-foot" style="margin-top:14px"><button type="button" class="sm ghost" data-cancel-replace>Cancel</button><button class="primary sm" type="submit">Save new quote</button></div>`;
@@ -440,7 +457,8 @@ function tabQuotes({ id, data, reload, el }) {
     trackDirty(form);
     wireAutoTotal(form);
     form.addEventListener('submit', (e) => { e.preventDefault(); guard(async () => {
-      await uploadFiles(id, kind, [form.file.files[0]]);
+      if (!form._quoteFile) throw new Error('Please paste or choose the new quote first');
+      await uploadFiles(id, kind, [form._quoteFile]);
       await api('PATCH', `/api/jobs/${id}`, { [`${p}_amount`]: form.total.value, [`${p}_vat`]: null, [`${p}_date`]: todayISO() });
       toast('Quote replaced'); await reload('quotes');
     }); });
@@ -480,17 +498,15 @@ function tabQuotes({ id, data, reload, el }) {
     return f;
   };
   save('lpo', 'LPO saved', async (b) => { if (b.lpo_number || latest('LPO')) await tick(6, b.lpo_date); });
-  save('printing', 'Printing & delivery saved', async (b) => { if (b.delivered_on) await tick(7, b.delivered_on); });
-  save('printerpay', 'Printer payment saved');
-  const comm = save('commpay', 'Commission saved', async (b) => {
-    const got = Number(b.commission_received_amount);
-    if (c.expected != null && c.expected > 0 && got >= c.expected) await tick(8, b.commission_received_date || todayISO());
-  });
-  document.getElementById('fullpaid')?.addEventListener('click', () => {
-    comm.commission_received_amount.value = c.expected;
-    if (!comm.commission_received_date.value) comm.commission_received_date.value = todayISO();
-    comm.requestSubmit();
-  });
+  save('printing', 'Note saved');
+  save('payments', 'Note saved');
+  document.getElementById('mark-delivered')?.addEventListener('click', () => guard(async () => {
+    await tick(7, todayISO()); toast('Marked as delivered'); await reload('quotes');
+  }));
+  document.getElementById('fullpaid')?.addEventListener('click', () => guard(async () => {
+    await api('PATCH', `/api/jobs/${id}`, { commission_received_amount: c.expected, commission_received_date: todayISO() });
+    await tick(8, todayISO()); toast('Commission marked as received'); await reload('quotes');
+  }));
 }
 
 // ----- D. progress tracker -----

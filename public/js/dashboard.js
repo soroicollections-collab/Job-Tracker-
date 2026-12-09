@@ -1,6 +1,6 @@
 // Main dashboard: summary cards, search and filters, jobs as cards or a list.
 import { ctx, $app, api, esc, ksh, fmtDate, jobDate, isCompleted, statusText, progressBar, thumbBox, loadThumbs, companyLine,
-  kraText, ICON, downloadXlsx, jobRows, todayISO, plural, waitingTag } from './core.js';
+  kraText, ICON, downloadXlsx, jobRows, todayISO, plural, waitingTag, nowChip } from './core.js';
 
 const saved = JSON.parse(localStorage.getItem('dashView') || '{}');
 const state = { q: '', status: 'active', client: 'all', supplier: 'all', date: 'any', who: 'all', view: 'grid', ...saved, q: '' };
@@ -128,7 +128,7 @@ function card(j) {
       <div><div class="jc-title">${esc(j.item)}</div><div class="jc-company">${companyLine(j)}</div></div>
       <div class="jc-meta"><span>${esc(j.supplier || 'No printer yet')}</span><span>${fmtDate(jobDate(j))}</span></div>
       ${progressBar(j.stage, done)}
-      ${done ? '' : `<div class="jc-next"><span class="hint">Next: ${esc(ctx.STAGES[Math.min(j.stage, 7)])}</span>${waitingTag(j)}</div>`}
+      <div class="jc-next">${nowChip(j)}${done ? '' : waitingTag(j)}</div>
       <div class="jc-money">
         <div><div class="lbl">Quoted</div><div class="val">${c.quoted != null ? ksh(c.quoted) : '<span class="muted" style="font-weight:500">No quote yet</span>'}</div></div>
         <div style="text-align:right"><div class="lbl">Commission</div><div class="val comm">${c.expected != null ? ksh(c.expected) : '—'}</div></div>
@@ -144,7 +144,7 @@ function table(list) {
       <td class="job-cell"><a href="#/job/${j.id}" style="color:inherit;text-decoration:none;font-weight:600">${esc(j.item)}</a><div class="hint">${esc(j.client)}</div></td>
       <td>${j.kra_pin ? esc(j.kra_pin) : `<span class="kra-missing">${kraText(j)}</span>`}</td>
       <td>${esc(j.supplier || '—')}</td><td style="white-space:nowrap">${fmtDate(jobDate(j))}</td>
-      <td>${esc(statusText(j))}<div style="margin-top:6px;width:120px">${progressBar(j.stage, isCompleted(j))}</div></td>
+      <td>${nowChip(j)}<div class="hint" style="margin-top:4px">${esc(statusText(j))}</div><div style="margin-top:6px;width:120px">${progressBar(j.stage, isCompleted(j))}</div></td>
       <td>${waitingTag(j)}</td><td class="r">${ksh(j.commission.quoted)}</td><td class="r" style="color:var(--accent);font-weight:600">${ksh(j.commission.expected)}</td>
       <td class="r">${ksh(j.commission.outstanding)}</td></tr>`).join('')}</tbody></table></div>`;
 }

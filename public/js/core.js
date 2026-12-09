@@ -422,3 +422,17 @@ document.addEventListener('click', (e) => {
   const name = a.dataset.name || holder?.querySelector('.fc-name, .name, #art-name')?.textContent?.trim() || a.getAttribute('title') || a.textContent.trim() || 'File';
   openPreview(a.getAttribute('href'), name);
 });
+
+// ---------- where a job is now ----------
+// The four sections of the Quotes page, in order. The first one not finished is where the job is.
+export const SECTIONS = ['Quotes', 'LPO', 'Printing & delivery', 'Payments'];
+export function whereNow(j) {
+  const c = j.commission || {};
+  if (j.completed_at || j.stage >= 8 || c.status === 'received') return { n: 0, label: 'Done' };
+  if (c.before == null || c.after == null) return { n: 1, label: SECTIONS[0] };
+  if (j.stage < 6 || (j.has_lpo === false && j.stage < 7)) return { n: 2, label: SECTIONS[1] };
+  if (j.stage < 7) return { n: 3, label: SECTIONS[2] };
+  if (!(c.expected > 0)) return { n: 0, label: 'Done' };
+  return { n: 4, label: SECTIONS[3] };
+}
+export const nowChip = (j) => { const w = whereNow(j); return w.n ? `<span class="now-chip">Now: ${esc(w.label)}</span>` : '<span class="now-chip done">Done</span>'; };
